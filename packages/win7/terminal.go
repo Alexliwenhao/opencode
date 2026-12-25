@@ -185,8 +185,9 @@ func (a *App) closeTermTab(idx int) {
 func (a *App) toggleTerminal() {
 	a.termOpen = !a.termOpen
 	if a.termOpen {
-		// The right-hand pane hosts either the terminal or the browser.
+		// The right-hand pane hosts either the terminal, the browser or the files panel.
 		a.browserOpen = false
+		a.filesOpen = false
 		if a.splitW <= 0 {
 			a.splitW = 420
 		}

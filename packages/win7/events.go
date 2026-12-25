@@ -3,6 +3,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -176,7 +178,9 @@ func (a *App) onMouseMove(x, y int) {
 			"toggle_browser", "browser_close", "browser_back", "browser_forward", "browser_reload", "browser_home",
 			"term_tab", "term_tab_close", "term_new_tab",
 			"toggle_automations", "toggle_extensions", "auto_new", "auto_toggle", "auto_run", "auto_edit", "auto_delete",
-			"ext_skill", "ext_plugin", "ext_lsp", "ext_refresh":
+			"ext_skill", "ext_plugin", "ext_lsp", "ext_refresh",
+			"toggle_files", "files_close", "file_tab", "file_tab_close", "file_row",
+			"file_toggle_render", "file_toggle_wrap", "file_copy", "ws_open_file", "ws_browse":
 			setCursorHandle(loadCursor(idcHand))
 		default:
 			setCursorHandle(loadCursor(idcArrow))
@@ -260,7 +264,7 @@ func (a *App) onMouseDown(x, y int) {
 	if a.panelOpen != "" {
 		inside := r.id == "panel_bg" || r.id == "session" || r.id == "delete_session" || r.id == "new_chat" ||
 			r.id == "auto_new" || r.id == "auto_toggle" || r.id == "auto_run" || r.id == "auto_edit" || r.id == "auto_delete" ||
-			r.id == "ext_skill" || r.id == "ext_plugin" || r.id == "ext_refresh"
+			r.id == "ext_skill" || r.id == "ext_plugin" || r.id == "ext_refresh" || r.id == "ws_open_file" || r.id == "ws_browse"
 		toggle := r.id == "toggle_sessions" || r.id == "toggle_panel" || r.id == "quick_open" ||
 			r.id == "toggle_automations" || r.id == "toggle_extensions"
 		if !inside && !toggle {
@@ -388,9 +392,66 @@ func (a *App) onMouseDown(x, y int) {
 		a.browserReload()
 	case "browser_home":
 		a.browserHome()
+	case "toggle_files":
+		a.toggleFiles()
+	case "files_close":
+		a.closeFiles()
+	case "file_tab":
+		a.switchFileTab(r.arg)
+	case "file_tab_close":
+		a.closeFileTab(r.arg)
+	case "file_row":
+		if a.isWorkspaceDir(r.arg) {
+			a.toggleFileDir(r.arg)
+		} else {
+			a.openFileInPane(r.arg)
+		}
+	case "file_toggle_render":
+		if t := a.fileTabByPath(r.arg); t != nil {
+			t.Rendered = !t.Rendered
+			t.Scroll = 0
+			invalidate(a.hwnd)
+		}
+	case "file_toggle_wrap":
+		if t := a.fileTabByPath(r.arg); t != nil {
+			t.Wrap = !t.Wrap
+			t.Scroll = 0
+			invalidate(a.hwnd)
+		}
+	case "file_copy":
+		if t := a.fileTabByPath(r.arg); t != nil {
+			if setClipboard(t.Content) {
+				a.showToast("已复制文件内容")
+			} else {
+				a.showToast("复制失败")
+			}
+		}
+	case "ws_open_file":
+		a.panelOpen = ""
+		if a.isWorkspaceDir(r.arg) {
+			a.ensureFileMaps()
+			a.fileTreeExpanded[normalizeRelPath(r.arg)] = true
+			a.openFilesTree()
+		} else {
+			a.openFileInPane(r.arg)
+		}
+	case "ws_browse":
+		a.panelOpen = ""
+		a.openFilesTree()
 	default:
 		setFocus(a.hwnd)
 	}
+}
+
+// isWorkspaceDir reports whether rel (workspace-relative) is an existing folder.
+func (a *App) isWorkspaceDir(rel string) bool {
+	ws := absWorkspace(a.cfg.Workspace)
+	full, err := safeJoin(ws, filepath.FromSlash(normalizeRelPath(rel)))
+	if err != nil {
+		return false
+	}
+	info, err := os.Stat(full)
+	return err == nil && info.IsDir()
 }
 
 func (a *App) onMouseUp(x, y int) {
@@ -412,6 +473,27 @@ func (a *App) onWheel(delta int) {
 		return
 	}
 	steps := float32(delta) / 120.0
+	if a.filesOpen && a.splitRect().contains(a.mouseX, a.mouseY) {
+		if t := a.activeFileTab(); t != nil {
+			t.Scroll -= steps * 54
+			if t.Scroll < 0 {
+				t.Scroll = 0
+			}
+			if t.Scroll > t.ScrollMax {
+				t.Scroll = t.ScrollMax
+			}
+		} else {
+			a.fileTreeScroll -= steps * 54
+			if a.fileTreeScroll < 0 {
+				a.fileTreeScroll = 0
+			}
+			if a.fileTreeScroll > a.fileTreeScrollMax {
+				a.fileTreeScroll = a.fileTreeScrollMax
+			}
+		}
+		invalidate(a.hwnd)
+		return
+	}
 	if t := a.activeTerm(); a.termOpen && t != nil && (a.splitRect().contains(a.mouseX, a.mouseY) || a.termEditFocus) {
 		t.scroll -= steps * 54
 		if t.scroll < 0 {

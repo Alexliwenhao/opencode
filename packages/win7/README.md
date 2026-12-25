@@ -37,8 +37,8 @@ wherever they can run on Windows 7, instead of inventing a look-alike:
 | Upstream source (`packages/desktop/`) | Use in the Win7 client |
 | --- | --- |
 | `apps/desktop/assets/theme.json`, `themes.json` (default theme `oc-2`) | `scripts/gen_from_desktop.py` resolves the palette and 107 light/dark semantic tokens into `desktop_theme_gen.go`; every colour is named after its token (`background-bg-base`, `text-strong`, `surface-raised-stronger-non-alpha`, `syntax-*`, `state-fg-*`, ...) |
-| `apps/desktop/assets/fonts/InterVariable.ttf` | `go:embed`-ed, extracted at runtime and registered in a GDI+ private font collection; all UI text is Inter |
-| `apps/desktop/assets/fonts/CommitMono-400/700-Regular.otf` | Embedded monospace font for code blocks, inline code and tool output (GDI+ on Win7 rejects upstream OpenMono.ttf, so the bundled CommitMono faces are used) |
+| `apps/desktop/assets/fonts/InterVariable.ttf` | `go:embed`-ed verbatim, extracted at runtime and registered in a GDI+ private font collection; all UI text is Inter (Win7 GDI+ loads this TrueType variable font directly, including its Bold style) |
+| `apps/desktop/assets/fonts/CommitMono-400/700-Regular.otf` | Embedded monospace font for code blocks, terminal, source viewer and tool output (GDI+ on Win7 rejects upstream OpenMono.ttf, so the bundled CommitMono faces are used). Win7 GDI+ 6.1 cannot add CFF `.otf` files to a private collection (`AddFontFile` fails silently falling back to proportional Tahoma), so `scripts/make_win7_ttf_fonts.py` (fontTools + cu2qu) converts the upstream OTF outlines to TrueType `glyf` `CommitMono-*.ttf` files with identical glyphs/metrics; the generated TTFs are committed so builds need no Python |
 | `apps/desktop/assets/icon-prod/icon.png`, `icon.ico` | Welcome-screen artwork (GDI+ image draw) and exe/window icon compiled by windres |
 | `crates/opencode-i18n/locales/rune/zh.json` | 616 Simplified Chinese UI strings generated into `desktopStrings` |
 
@@ -51,8 +51,9 @@ Regenerate (from `packages/win7`): `python scripts/gen_from_desktop.py`
   white session card on a light canvas; a model pill showing `deepseek-v4-flash`; resizable/maximized window with
   DPI-aware manifest.
 - **Popover panels**: `≡` / search opens the Sessions panel (all sessions + new chat); the `2×2` icon opens the
-  Workspace panel (workspace path, model, message count, four built-in tools, real workspace directory listing).
-  Click outside or press `Esc` to close.
+  Workspace panel (workspace path, model, message count, five built-in tools, clickable real workspace directory
+  listing: clicking a file opens it straight in the files pane, clicking a folder opens the tree tab with that folder
+  expanded; the footer button "浏览工作区文件" switches to the files pane's tree tab). Click outside or press `Esc` to close.
 - **Welcome screen**: real OpenCode icon, title, three suggestion cards (click to send), model/workspace pill,
   shortcut hints.
 - **Streaming chat**: any OpenAI-compatible `/chat/completions` endpoint (SSE, `reasoning_content` / `reasoning`
@@ -120,16 +121,40 @@ Regenerate (from `packages/win7`): `python scripts/gen_from_desktop.py`
   for the installed IE version to enable the newest document mode (e.g. IE8 standards). Close with the header `×` or
   the globe icon; drag the divider to resize (≥320px); the chrome follows the light/dark theme and browser history
   survives closing/reopening the pane.
+- **Split pane + workspace files panel (file tree & file viewer)**: the document icon in the tab strip or `Ctrl+P`
+  opens a right-hand "文件" pane (mutually exclusive with the terminal and browser panes, resizable divider, follows
+  the light/dark theme):
+  - **Header tab strip**: a fixed "工作区文件" tree tab plus one tab per opened file (base name, `×` closes the tab,
+    hover highlight; closing the last file tab returns to the tree); the header `×` closes the whole pane;
+  - **Workspace tree**: shows the workspace root path, folders first then case-insensitive name order, skipping
+    `node_modules` and `.git`; click a folder to expand/collapse (indented children, flattened rows capped at 600),
+    click a file to open it; mouse-wheel scrolling and a slim scrollbar;
+  - **Viewer toolbar**: a language chip (`go` / `html` / `markdown` / `json` / ... from the extension) plus file size
+    and line count (e.g. `165 B · 7 行`) on the left; buttons on the right to left: `复制` (copy the whole file to the
+    clipboard with toast "已复制文件内容"), `换行` (soft-wrap toggle for source views; hidden in Markdown preview) and
+    `源码` / `预览` (Markdown only: switch between rendered preview and raw source);
+  - **Markdown preview**: `.md` / `.markdown` / `.mdx` open rendered by default through the same block renderer as the
+    chat transcript (headings, paragraphs, lists, quotes, highlighted fenced code blocks with copy buttons — copy
+    buttons are kept only for blocks visible inside the body); "源码" shows the raw text with line numbers;
+  - **Source view**: CommitMono monospace with line-number gutter and generic syntax highlighting (comments, strings,
+    numbers, keywords); tabs display as 4 spaces; with "换行" on, lines soft-wrap by cell width (wide runes = 2 cells)
+    without repeating line numbers on continuation rows; with wrapping off, long lines are clipped at the pane edge;
+  - **Robustness**: reads are capped at 512 KB / 4000 lines (toolbar shows "已截断" and the body notes the truncation);
+    binary files (NUL byte in the first 8 KB or too many invalid UTF-8 bytes) show "二进制文件 · N 字节" without
+    decoding; paths go through `safeJoin` to stay inside the workspace and read failures show an error message; the
+    viewer is read-only (no in-pane editing/saving).
 - **One-click migration**: on first run imports the first OpenAI-compatible provider from an existing OpenCode
   config (`%USERPROFILE%\.config\opencode\opencode.jsonc` / `opencode.json`).
 - **Keyboard**: `Enter` send, `Shift+Enter` newline, `Ctrl+N` new session, `Ctrl+,` / `Ctrl+O` settings, `Ctrl+`` `
-  toggle the right-hand pane (terminal/browser; registered as a thread accelerator so it also works while focus is
-  inside the browser page), `Esc` close panel / stop generation; in the terminal pane `Enter` runs a command,
-  `↑/↓` walks history and `Esc` returns to the composer; mouse wheel and draggable scrollbar.
-- **Off-screen rendering**: `opencode-win7.exe -snapshot out.png [-demo] [-snapshot-view welcome|sessions|workspace|reasoning|streaming|terminal|browser|automations|extensions] [-theme <id>] [-dark]`
+  toggle the right-hand pane (terminal/browser), `Ctrl+P` toggle the right-hand files pane (both registered as thread
+  accelerators so they also work while focus is inside the browser page), `Esc` close panel / stop generation; in
+  the terminal pane `Enter` runs a command, `↑/↓` walks history and `Esc` returns to the composer; mouse wheel and
+  draggable scrollbar; over the files pane the wheel scrolls the active file or the file tree.
+- **Off-screen rendering**: `opencode-win7.exe -snapshot out.png [-demo] [-snapshot-view welcome|sessions|workspace|reasoning|streaming|terminal|browser|automations|extensions|files|files-md|files-code] [-theme <id>] [-dark]`
   renders the real UI into a PNG (visual regression checks, screenshots; `terminal` / `browser` show the split
   terminal pane (with two demo tabs) and the browser preview pane; `automations` / `extensions` show the automations
-  popover (with sample scheduled tasks) and the extensions panel).
+  popover (with sample scheduled tasks) and the extensions panel; `files` / `files-md` / `files-code` show the
+  workspace file tree, a Markdown rendered preview (with a code block) and a Go source-view sample).
 
 ## Installer (recommended)
 
@@ -320,6 +345,38 @@ The extensions panel and the `load_skill` tool were verified on the same Win7 VM
   (`echo WIN7_SKILL_OK & echo EXITCODE=%ERRORLEVEL%` → `WIN7_SKILL_OK`, `EXITCODE=0`), ending with
   `SKILL win7-check loaded`.
 
+The files pane was verified on the same Win7 VM (dark Catppuccin Frappe theme), together with two Win7-specific fixes
+(Win7 GDI+ 6.1 cannot load CFF `.otf` private fonts, which made CommitMono silently fall back to proportional Tahoma,
+and per-span measurement drifted multi-colour spans):
+
+- clicking the document icon or pressing `Ctrl+P` opens the "文件" pane with the "工作区文件" tab; the tree shows the
+  root path `C:\OpenCode\workspace` and the real entries `.opencode/`, `src/`, `hello.go`, `notes.txt`,
+  `opencode.json`, `preview.html`, `README.md`;
+- clicking `src` expands it (`util.go` indented, chevron down); clicking `util.go` opens the source view (`go` chip,
+  `110 B · 7 行`, line numbers, syntax colours, tabs expanded to 4 spaces, wrapped continuation rows without repeated
+  line numbers);
+- clicking `README.md` opens the Markdown rendered preview by default (`markdown` chip, `165 B · 7 行`, heading
+  `Demo Workspace`, paragraph, bullets); "源码" switches to raw Markdown with line numbers (buttons become 预览 / 换行 /
+  复制) and "预览" switches back;
+- clicking `preview.html` shows `html · 3 KB · 70 行` in source view; "换行" toggles soft wrapping on and off;
+- "复制" shows the toast "已复制文件内容" and pasting (`Ctrl+V`) into the composer yields the README text starting with
+  `# Demo Workspace`;
+- the file tab `×` closes `README.md` and returns to the tree tab; the header `×` closes the pane and restores the
+  full-width card; `Ctrl+P` reopens the files pane;
+- workspace popover: rows are clickable (hover highlight + "打开"); clicking `notes.txt` opens it in the files pane
+  (`txt · 50 B · 1 行`); the footer "浏览工作区文件 · 文件面板" switches to the tree tab; the tools list includes
+  `load_skill 加载技能`;
+- mouse wheel over the source view scrolls `preview.html` from lines 1–8 to lines 11–16 and moves the scrollbar thumb;
+- dragging the divider widens the files pane (~420 → 620px), re-wrapping the source at the new width while the card
+  narrows;
+- mutual exclusion: the terminal icon closes the files pane and opens the terminal (file tabs and scroll position are
+  kept), and the files icon restores the files pane; the globe icon opens the browser instead, and the files icon
+  restores the files pane again.
+
+![Files pane with the workspace file tree in the Win7 VM](docs/screenshot-vm-win7-files-tree.png)
+![README.md rendered Markdown preview in the Win7 VM](docs/screenshot-vm-win7-files-markdown.png)
+![README.md source view in the Win7 VM (CommitMono, line numbers, highlighting, wrapping)](docs/screenshot-vm-win7-files-source.png)
+![Files pane and terminal pane mutual exclusion in the Win7 VM](docs/screenshot-vm-win7-files-terminal-exclusive.png)
 ![Browser pane listing the workspace directory](docs/screenshot-vm-win7-browser-open.png)
 ![preview.html rendered with script output JS_OK](docs/screenshot-vm-win7-browser-preview.png)
 ![Link navigation to notes.txt with synced address bar](docs/screenshot-vm-win7-browser-notes.png)
@@ -358,6 +415,12 @@ The extensions panel and the `load_skill` tool were verified on the same Win7 VM
 ![Off-screen snapshot: automations popover (Catppuccin Frappe dark)](docs/screenshot-rune-automations-dark.png)
 ![Off-screen snapshot: extensions panel (Rune light oc-2)](docs/screenshot-rune-extensions-light.png)
 ![Off-screen snapshot: extensions panel (Catppuccin Frappe dark)](docs/screenshot-rune-extensions-dark.png)
+![Off-screen snapshot: workspace file tree (Rune light oc-2)](docs/screenshot-rune-files-light.png)
+![Off-screen snapshot: workspace file tree (Catppuccin Frappe dark)](docs/screenshot-rune-files-dark.png)
+![Off-screen snapshot: Markdown rendered preview (Rune light oc-2)](docs/screenshot-rune-files-md-light.png)
+![Off-screen snapshot: Markdown rendered preview (Catppuccin Frappe dark)](docs/screenshot-rune-files-md-dark.png)
+![Off-screen snapshot: Go source view (Rune light oc-2)](docs/screenshot-rune-files-code-light.png)
+![Off-screen snapshot: Go source view (Catppuccin Frappe dark)](docs/screenshot-rune-files-code-dark.png)
 ![Off-screen snapshot: split browser preview (Rune light oc-2)](docs/screenshot-rune-browser-light.png)
 ![Off-screen snapshot: split browser preview (Catppuccin Frappe dark)](docs/screenshot-rune-browser-dark.png)
 ![Off-screen snapshot: oc-2 dark](docs/screenshot-rune-dark-oc2.png)
@@ -381,13 +444,15 @@ The extensions panel and the `load_skill` tool were verified on the same Win7 VM
 | `automations.go` | Automation model and `automations.json` persistence, interval/daily schedule computation, once-per-second `tickAutomations` scheduler and `fireAutomation` (reuses the normal agent loop), popover painting. |
 | `automation_dialog.go` | Modal automation editor (`AutomationWindow`, 580×548): native EDIT fields for name/interval/daily time/prompt, live next-run preview, validation hints, Save / Cancel / Delete automation. |
 | `extensions.go` | Extensions panel: skill discovery (workspace and home `.opencode`/`.claude`/`.agents` `skills` + `SKILL.md` frontmatter), plugin inventory (`"plugin"` array in `opencode.json(c)` and `.opencode\plugin` files), LSP detection (source-file counts by extension + `PATH` lookup of server binaries), popover painting. |
+| `files.go` | Workspace files pane (third right-hand split pane): `fileTab` state and multi-file tabs, `readTreeDir`/`fileTreeRows` cached tree (skips `node_modules`/`.git`, 600-row cap), `loadFileTab` (512 KB / 4000-line cap, `binaryLikely` detection, tab expansion, `highlightCode`), `langFromPath`/`formatFileSize`, Markdown preview (reuses `parseMarkdownBlocks`/`paintBlocks`, keeps only visible copy buttons) and source view (line-number gutter, `wrapCodeSpans` cell-based soft wrapping, sentinel-glyph advance measurement to cancel Win7 GDI+ span drift), toolbar (source/preview, wrap, copy), tree/viewer painting and scrollbars. |
 | `ui_layout.go` | Rune layout geometry (tab strip/card/composer/panels), hit regions, message layout cache, tool summaries (incl. "加载技能"). |
-| `ui_paint.go` | All GDI+ painting: tab strip (incl. clock/plug icons), session card, chat, Markdown blocks, code blocks (copy button), tool cards, welcome, composer, toast, sessions/workspace/automations/extensions panels. |
+| `ui_paint.go` | All GDI+ painting: tab strip (incl. clock/plug/document icons), session card, chat, Markdown blocks, code blocks (copy button), tool cards, welcome, composer, toast, sessions/workspace/automations/extensions panels. |
 | `markdown.go` | Markdown block/inline parser, CJK-aware wrapping, syntax highlighting (theme tokens), Inter/CommitMono font specs. |
 | `gfx.go`, `gp.c`, `gp.h` | GDI+ flat-API binding (private font collection, PNG drawing), theme colour variables, off-screen DIB. |
 | `desktop_theme_gen.go` | **Generated**: resolved `oc-2` tokens from `theme.json`/`themes.json` (107 light / 107 dark), 147 palette colours, 616 `zh.json` strings. |
-| `desktop_assets.go` | `go:embed` for upstream fonts and icon; extracts them to `%LOCALAPPDATA%\OpenCodeWin7\desktop-assets`. |
+| `desktop_assets.go` | `go:embed` for upstream fonts and icon (InterVariable.ttf, TrueType-converted CommitMono TTFs, icon.png); extracts them to `%LOCALAPPDATA%\OpenCodeWin7\desktop-assets`. |
 | `scripts/gen_from_desktop.py` | Reads `packages/desktop` to generate theme/strings and copy fonts/icon. |
+| `scripts/make_win7_ttf_fonts.py` | Converts upstream `CommitMono-*.otf` (CFF) to TrueType `glyf` `CommitMono-*.ttf` (fontTools + cu2qu) so Win7 GDI+ can load them. |
 | `win32.go` | Syscall wrappers for user32/gdi32/kernel32 (including clipboard). |
 | `snapshot.go` | Off-screen PNG rendering and demo states. |
 | `win7.rc`, `win7.manifest`, `icon.ico` | Icon (upstream `icon-prod/icon.ico`), DPI-aware manifest and version resources. |
@@ -403,8 +468,13 @@ The extensions panel and the `load_skill` tool were verified on the same Win7 VM
   Win7-native port using its theme, fonts, icon, strings and interface structure, implemented in Go.
 - The core native desktop surface is covered (session tabs, panels, chat/streaming/reasoning/code/tool cards,
   composer, settings, copy, welcome, 47 upstream themes + dark mode, resizable split pane + multi-tab terminal
-  panel + embedded browser/preview pane, automations, extensions panel with skills / plugins / LSP detection and
-  the `load_skill` tool), but not the entire upstream desktop feature set. Known gaps:
+  panel + embedded browser/preview pane, workspace files pane (file tree / file tabs / Markdown rendered preview
+  and source toggle / code viewer), automations, extensions panel with skills / plugins / LSP detection and the
+  `load_skill` tool), but not the entire upstream desktop feature set. Known gaps:
+  - **The files pane is read-only** — no in-pane editing/saving (`write_file` can still write files), no image /
+    PDF / Office / video preview, no diff view, no workspace-wide find/replace, no file-watcher hot refresh (the
+    tree is re-read when the pane is refreshed or the app restarts); the tree hides `node_modules` and `.git`;
+    reads are capped at 512 KB / 4000 lines; open file tabs live for the current run only (not persisted);
   - **JS/TS plugins are listed only, not executed** — running them needs the Bun runtime, which cannot run on
     Win7; the panel shows the `"plugin"` config entries and `.opencode\plugin` files;
   - **LSP is local detection only** — relevant language servers are inferred from workspace file extensions and
@@ -414,8 +484,11 @@ The extensions panel and the `load_skill` tool were verified on the same Win7 VM
     wired); one generation at a time, so a due run defers by one minute if a reply is streaming;
   - **Skills come from local folders** — `.opencode\skills`, `.claude\skills`, `.agents\skills` in the workspace
     and user home; no remote skill marketplace/download;
-  - other upstream desktop features not implemented here: workspace file tree viewer/editor, Markdown preview
-    pane, multi-engine browser, Office preview, auto-update, multi-window, ...
+  - other upstream desktop features not implemented here: multi-engine browser, Office preview, auto-update,
+    multi-window, subagent panels, command palette, ...
+- Fonts: upstream ships CommitMono as CFF `.otf`, which Win7 GDI+ cannot load; this port embeds lossless TrueType
+  conversions `CommitMono-*.ttf` (same glyph shapes and metrics) generated from the upstream OTF files. Inter is the
+  verbatim upstream `InterVariable.ttf`.
 - The browser pane uses Windows 7's built-in IE/MSHTML engine (`atl.dll` + `Shell.Explorer.2`), not Chromium: rendering
   depends on the installed IE version (stock Win7 ships IE8; installing IE11 enables more modern CSS/JS). First use
   writes the current user's `HKCU\Software\Microsoft\Internet Explorer\Main\FeatureControl\FEATURE_BROWSER_EMULATION`

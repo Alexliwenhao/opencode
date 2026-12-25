@@ -65,6 +65,8 @@ func (a *App) paintAll(g *Graphics) {
 		a.paintTerminal(g)
 	} else if a.browserOpen {
 		a.paintBrowser(g)
+	} else if a.filesOpen {
+		a.paintFiles(g)
 	}
 	a.paintComposer(g)
 	a.paintToast(g)
@@ -115,6 +117,7 @@ func (a *App) paintTabBar(g *Graphics) {
 			(id == "toggle_panel" && a.panelOpen == "workspace") ||
 			(id == "toggle_terminal" && a.termOpen) ||
 			(id == "toggle_browser" && a.browserOpen) ||
+			(id == "toggle_files" && a.filesOpen) ||
 			(id == "toggle_automations" && a.panelOpen == "automations") ||
 			(id == "toggle_extensions" && a.panelOpen == "extensions")
 		if a.hoverID == id || active {
@@ -168,6 +171,12 @@ func (a *App) paintTabBar(g *Graphics) {
 		g.strokeRound(cx-6.5, cy-4, 13, 8.5, 3, col, 1.5)
 		g.line(cx, cy+4.5, cx, cy+8, col, 1.5)
 	})
+	// Workspace files pane toggle: document glyph.
+	iconBtn("toggle_files", 236, func(cx, cy float32, col uint32) {
+		g.strokeRound(cx-6.5, cy-8, 13, 16, 2.2, col, 1.5)
+		g.line(cx-3, cy-3, cx+3, cy-3, col, 1.4)
+		g.line(cx-3, cy+1, cx+3, cy+1, col, 1.4)
+	})
 
 	// Right controls: status + settings gear.
 	gearR := rectF{w - 12 - 28, 9, 28, 28}
@@ -194,7 +203,7 @@ func (a *App) paintTabBar(g *Graphics) {
 
 	// Session tabs.
 	tabs := a.tabEntries()
-	x := float32(240)
+	x := float32(272)
 	limit := sx - 26
 	shown := 0
 	for _, t := range tabs {
@@ -1051,10 +1060,15 @@ func (a *App) paintSessionsPanel(g *Graphics) {
 }
 
 func (a *App) paintWorkspacePanel(g *Graphics) {
-	p := rectF{float32(a.width) - 332, 48, 320, 400}
-	if p.h > float32(a.height)-72 {
-		p.h = float32(a.height) - 72
+	maxH := float32(a.height) - 72
+	ph := float32(486)
+	if ph > maxH {
+		ph = maxH
 	}
+	if ph < 260 {
+		ph = 260
+	}
+	p := rectF{float32(a.width) - 332, 48, 320, ph}
 	g.fillRound(p.x, p.y+2, p.w, p.h, 12, 0x1A000000)
 	g.fillRound(p.x, p.y, p.w, p.h, 12, colSurface)
 	g.strokeRound(p.x+0.5, p.y+0.5, p.w-1, p.h-1, 12, colLine, 1)
@@ -1078,6 +1092,7 @@ func (a *App) paintWorkspacePanel(g *Graphics) {
 		{"read_file", "读取文件"},
 		{"write_file", "写入文件"},
 		{"run_command", "执行命令"},
+		{"load_skill", "加载技能"},
 	}
 	for _, t := range tools {
 		g.fillRound(p.x+16, y+2, 18, 18, 5, colLayer2)
@@ -1087,8 +1102,13 @@ func (a *App) paintWorkspacePanel(g *Graphics) {
 		y += 24
 	}
 	y += 4
-	g.text(font(uiFamily(), 11, 1), "工作区文件", p.x+16, y, 100, 16, colFaint, 0, false)
-	y += 20
+	g.text(font(uiFamily(), 11, 1), "工作区文件", p.x+16, y, 120, 16, colFaint, 0, false)
+	y += 18
+	// Footer row: open the files pane on the workspace tree.
+	footR := rectF{p.x + 8, p.y + p.h - 36, p.w - 16, 30}
+	footTop := footR.y - 4
+	g.fillRect(p.x+1, footTop, p.w-2, 1, colLineSoft)
+
 	entries, err := os.ReadDir(ws)
 	if err == nil {
 		sort.SliceStable(entries, func(i, j int) bool {
@@ -1099,27 +1119,51 @@ func (a *App) paintWorkspacePanel(g *Graphics) {
 		})
 		shown := 0
 		for _, e := range entries {
-			if shown >= 8 || y+18 > p.y+p.h-10 {
+			if shown >= 9 || y+20 > footTop-4 {
 				break
 			}
 			name := e.Name()
+			rel := name
+			row := rectF{p.x + 8, y, p.w - 16, 20}
+			hov := a.hoverID == "ws_open_file" && a.hoverArg == rel
+			if hov {
+				g.fillRound(row.x, row.y, row.w, row.h, 5, colLayer1)
+			}
 			if e.IsDir() {
-				g.fillRound(p.x+17, y+3, 11, 8, 1.5, colIconFaint)
-				g.fillRound(p.x+17, y+7, 11, 5, 1, colIconFaint)
+				g.fillRound(p.x+17, y+4, 11, 7, 1.5, colIconFaint)
+				g.fillRound(p.x+17, y+8, 11, 5, 1, colIconFaint)
 			} else {
-				g.strokeRound(p.x+19, y+1, 8, 12, 1.5, colIconFaint, 1.2)
+				g.strokeRound(p.x+19, y+2, 8, 12, 1.5, colIconFaint, 1.2)
 			}
 			col := colInkSoft
 			if e.IsDir() {
 				col = colInk
 			}
-			g.text(font("CommitMono", 11.2, 0), name, p.x+38, y, p.w-54, 17, col, 0, true)
-			y += 19
+			if hov {
+				col = colInk
+			}
+			g.text(font("CommitMono", 11.2, 0), name, p.x+38, y+1, p.w-54, 17, col, 0, true)
+			if hov {
+				g.text(font(uiFamily(), 10.5, 0), "打开", p.x+p.w-54, y+2, 36, 15, colFaint, 2, false)
+			}
+			a.addRegion("ws_open_file", rel, row)
+			y += 20
 			shown++
 		}
 	} else {
 		g.text(font(uiFamily(), 11.5, 0), "无法读取目录", p.x+16, y, p.w-32, 17, colFaint, 0, false)
 	}
+
+	if a.hoverID == "ws_browse" {
+		g.fillRound(footR.x, footR.y, footR.w, footR.h, 7, colLayer1)
+	}
+	// folder glyph
+	fx, fy := footR.x+16, footR.y+15
+	g.fillRound(fx-7, fy-5, 7, 4, 1.2, colIconMuted)
+	g.fillRound(fx-7, fy-3, 14, 9, 1.8, colIconMuted)
+	g.text(font(uiFamily(), 12, 1), "浏览工作区文件", footR.x+32, footR.y+5, 150, 18, colInk, 0, false)
+	g.text(font(uiFamily(), 10.5, 0), "文件面板", footR.x+footR.w-68, footR.y+7, 60, 15, colFaint, 2, false)
+	a.addRegion("ws_browse", "", footR)
 }
 
 var _ = filepath.Join

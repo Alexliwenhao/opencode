@@ -8,16 +8,21 @@ import (
 	"path/filepath"
 )
 
-// Assets taken verbatim from OpenCode's native desktop client (packages/desktop)
-// by scripts/gen_from_desktop.py and embedded into the Windows 7 executable.
+// Assets taken from OpenCode's native desktop client (packages/desktop) by
+// scripts/gen_from_desktop.py and embedded into the Windows 7 executable.
+//
+// InterVariable.ttf is the verbatim upstream font. Upstream ships CommitMono as
+// CFF .otf, which Windows 7's GDI+ cannot load into a private font collection,
+// so the CommitMono TTFs are TrueType-outline conversions of the upstream OTF
+// files (same glyphs and metrics) produced by scripts/make_win7_ttf_fonts.py.
 //
 //go:embed assets/desktop/InterVariable.ttf
 var embeddedInter []byte
 
-//go:embed assets/desktop/CommitMono-400-Regular.otf
+//go:embed assets/desktop/CommitMono-400-Regular.ttf
 var embeddedCommitMono []byte
 
-//go:embed assets/desktop/CommitMono-700-Regular.otf
+//go:embed assets/desktop/CommitMono-700-Regular.ttf
 var embeddedCommitMonoBold []byte
 
 //go:embed assets/desktop/icon.png

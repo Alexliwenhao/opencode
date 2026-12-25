@@ -258,8 +258,8 @@ func registerDesktopFonts() {
 		data []byte
 	}{
 		{"InterVariable.ttf", embeddedInter},
-		{"CommitMono-400-Regular.otf", embeddedCommitMono},
-		{"CommitMono-700-Regular.otf", embeddedCommitMonoBold},
+		{"CommitMono-400-Regular.ttf", embeddedCommitMono},
+		{"CommitMono-700-Regular.ttf", embeddedCommitMonoBold},
 	} {
 		path := writeEmbeddedAsset(f.name, f.data)
 		if path == "" {

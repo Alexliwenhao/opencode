@@ -105,13 +105,27 @@ type App struct {
 	extPlugins     []pluginInfo
 	extLSP         []lspInfo
 	extScanned     bool
+
+	// Files pane (workspace file tree + viewer; right-hand split pane, mutually
+	// exclusive with terminal/browser).
+	filesOpen         bool
+	fileTabs          []*fileTab
+	fileTabActive     int // 0 = "工作区文件" tree tab; i>0 = fileTabs[i-1]
+	fileTreeExpanded  map[string]bool
+	fileTreeCache     map[string][]fileEntry
+	fileTreeErr       map[string]string
+	fileTreeScroll    float32
+	fileTreeScrollMax float32
 }
 
 func newApp(cfg Config) *App {
 	a := &App{
-		cfg:           cfg,
-		reasoningOpen: map[string]bool{},
-		layoutCache:   map[string]*msgLayout{},
+		cfg:              cfg,
+		reasoningOpen:    map[string]bool{},
+		layoutCache:      map[string]*msgLayout{},
+		fileTreeExpanded: map[string]bool{},
+		fileTreeCache:    map[string][]fileEntry{},
+		fileTreeErr:      map[string]string{},
 	}
 	a.loadStore()
 	a.loadAutomations()

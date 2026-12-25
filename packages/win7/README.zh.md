@@ -36,8 +36,8 @@ gdiplus.dll, KERNEL32.dll, msvcrt.dll
 | 上游源码资源（`packages/desktop/`） | Win7 客户端中的用途 |
 | --- | --- |
 | `apps/desktop/assets/theme.json`、`themes.json`（内置 **47 套主题**，默认 `oc-2`） | `scripts/gen_from_desktop.py` 解析调色板、基础语义色（82×2）与全部 47 套主题的浅色/深色覆盖层（含 `oc-2` 107×2 token），生成 `desktop_theme_gen.go`；运行时按上游叠加规则（`theme.json` 基础 token + 主题覆盖层）切换主题与深浅色，所有颜色按语义 token 取名（`background-bg-base`、`text-strong`、`surface-raised-stronger-non-alpha`、`syntax-*`、`state-fg-*`、`border-*` 等） |
-| `apps/desktop/assets/fonts/InterVariable.ttf` | `go:embed` 内嵌，运行时解出并通过 GDI+ 私有字体集合注册，界面全部使用 Inter |
-| `apps/desktop/assets/fonts/CommitMono-400/700-Regular.otf` | 内嵌并注册为等宽字体（代码块、行内代码、工具参数/输出）；上游 OpenMono.ttf 被 Win7 GDI+ 拒绝加载，故用同目录的 CommitMono |
+| `apps/desktop/assets/fonts/InterVariable.ttf` | `go:embed` 原样内嵌，运行时解出并通过 GDI+ 私有字体集合注册，界面全部使用 Inter（Win7 GDI+ 可直接加载该 TrueType 可变字体，含粗体样式） |
+| `apps/desktop/assets/fonts/CommitMono-400/700-Regular.otf` | 代码块、终端、源码查看器等处的等宽字体。上游 OpenMono.ttf 被 Win7 GDI+ 拒绝加载，故用同目录的 CommitMono；又因 Win7 GDI+ 6.1 无法把 CFF 轮廓的 `.otf` 加入私有字体集（`AddFontFile` 报错，会静默回退到比例字体 Tahoma），由 `scripts/make_win7_ttf_fonts.py`（fontTools + cu2qu）把上游 OTF 的曲线转成 TrueType `glyf` 轮廓生成 `CommitMono-*.ttf` 后内嵌（字形与度量不变，已随仓库提交，构建不依赖 Python） |
 | `apps/desktop/assets/icon-prod/icon.png`、`icon.ico` | 欢迎页应用图标（GDI+ 图片绘制）与 exe/窗口图标（windres 编译进资源） |
 | `crates/opencode-i18n/locales/rune/zh.json` | 616 条简体中文文案生成到 `desktopStrings` 表 |
 
@@ -51,7 +51,8 @@ gdiplus.dll, KERNEL32.dll, msvcrt.dll
 - **原生窗口控件 + 自绘界面**：双缓冲 GDI+ 绘制、悬停反馈、提示条（toast）、自绘滚动条、右键/滚轮、
   原生 SET 光标；带应用图标、清单和版本信息资源。
 - **弹出面板**：左上 `≡`/搜索图标打开「会话」浮层（全部会话 + 新建对话）；`2×2` 图标打开「工作区」浮层
-  （工作区路径、模型、当前会话消息数、四个内置工具、工作区真实文件列表）。点击外部或 `Esc` 关闭。
+  （工作区路径、模型、当前会话消息数、五个内置工具、可点击的工作区真实文件列表：点击文件直接在文件面板打开、点击目录打开
+  文件树并展开该目录；底部「浏览工作区文件」按钮切到文件面板的「工作区文件」树标签）。点击外部或 `Esc` 关闭。
 - **欢迎页**：真实 OpenCode 图标、标题、三个建议卡片（点击即发送对应提示词）、当前模型/工作区胶囊、快捷键提示。
 - **对话与流式输出**：对接任意 OpenAI 兼容 `/chat/completions` 接口（SSE 流式，兼容 `reasoning_content` /
   `reasoning` 思考字段和普通 JSON 返回）；生成中标签/顶部状态/停止按钮实时反馈；可随时停止；错误提示面板。
@@ -102,15 +103,33 @@ gdiplus.dll, KERNEL32.dll, msvcrt.dll
   `get_Busy`，加载中标题栏显示黄点「加载中…」）；首次打开时按本机 IE 版本写入 `HKCU\...\FeatureControl\FEATURE_BROWSER_EMULATION`
   以启用最新文档模式（如 IE8 标准模式）；标题栏 `×` 或再次点击地球图标关闭，分隔条可拖动调宽（≥320px），
   浏览器外围界面随浅色/深色主题切换。支持关闭后保留浏览历史。
+- **分屏 + 工作区文件面板（文件树与文件查看器）**：顶部标签栏文档图标或 `Ctrl+P` 打开右侧「文件」分屏面板
+  （与终端、浏览器互斥共用右侧窗格，分隔条可拖动调宽，随浅色/深色主题切换）：
+  - **标题栏标签条**：固定的「工作区文件」树标签 + 每个已打开文件一个标签（显示文件名、`×` 关闭该标签、悬停高亮，
+    关闭最后一个文件标签回到树标签）；标题栏右侧 `×` 关闭整个面板；
+  - **工作区文件树**：顶部显示工作区根路径，目录优先、不区分大小写排序，跳过 `node_modules` 与 `.git`；点击目录展开/折叠
+    （子项缩进，扁平化行数上限 600），点击文件在面板中打开；支持滚轮滚动与细滚动条；
+  - **文件查看器工具栏**：左侧语言标签（`go`/`html`/`markdown`/`json`…，按扩展名推断）+ 文件大小与行数（如
+    `165 B · 7 行`）；右侧按钮从右到左为 `复制`（复制文件全文到剪贴板，toast「已复制文件内容」）、`换行`（源码视图
+    软换行开关，Markdown 在预览模式下不显示）、`源码`/`预览`（仅 Markdown：在渲染预览与原始源码间切换）；
+  - **Markdown 渲染预览**：`.md`/`.markdown`/`.mdx` 默认以渲染模式打开，复用对话的 Markdown 块级渲染器
+    （标题、段落、列表、引用、带语法高亮和复制按钮的围栏代码块），可见区域内的代码块可点击复制；`源码` 切到带行号的原始文本；
+  - **源码视图**：CommitMono 等宽字体 + 行号栏 + 通用语法高亮（注释、字符串、数字、关键字），制表符按 4 空格显示，
+    开启「换行」时按单元格宽度（宽字符占 2 格）软换行、续行不重复行号；关闭换行后按行横向裁切；
+  - **健壮性**：读取上限 512 KB / 4000 行（超出在工具栏标注「已截断」并在正文末尾提示）；二进制文件（前 8 KB 含 NUL 或
+    非法 UTF-8 比例过高）显示「二进制文件 · N 字节」不尝试解码；路径经 `safeJoin` 限制在工作区内，读取失败显示错误说明；
+    查看器为只读查看（暂不支持在面板内编辑保存）。
 - **自动导入配置**：首次启动时尝试读取本机已有的 OpenCode 配置（`%USERPROFILE%\.config\opencode\opencode.jsonc` /
   `opencode.json`）中的第一个 OpenAI 兼容 provider。
 - **快捷键**：`Enter` 发送、`Shift+Enter` 换行、`Ctrl+N` 新建会话、`Ctrl+,` / `Ctrl+O` 打开设置、`Ctrl+`` ` 开关右侧分屏
-  （终端/浏览器；通过线程加速键注册，焦点在浏览器页面内时同样生效）、`Esc` 关闭面板/停止生成；终端面板内 `Enter` 执行命令、
-  `↑/↓` 历史命令、`Esc` 回到对话输入框；鼠标滚轮与滚动条拖动滚动对话。
-- **离屏预览**：`opencode-win7.exe -snapshot out.png [-demo] [-snapshot-view welcome|sessions|workspace|reasoning|streaming|terminal|browser|automations|extensions] [-theme <id>] [-dark]`
+  （终端/浏览器）、`Ctrl+P` 开关右侧「文件」分屏面板（两者都通过线程加速键注册，焦点在浏览器页面内时同样生效）、
+  `Esc` 关闭面板/停止生成；终端面板内 `Enter` 执行命令、`↑/↓` 历史命令、`Esc` 回到对话输入框；鼠标滚轮与滚动条拖动滚动对话，
+  鼠标在文件面板内时滚轮滚动当前文件或文件树。
+- **离屏预览**：`opencode-win7.exe -snapshot out.png [-demo] [-snapshot-view welcome|sessions|workspace|reasoning|streaming|terminal|browser|automations|extensions|files|files-md|files-code] [-theme <id>] [-dark]`
   可在无显示器的情况下把真实界面渲染成 PNG（用于视觉回归测试与截图，`-theme` / `-dark` 可预览任意上游主题与深色模式，
   `terminal` / `browser` 分别展示分屏终端面板（含双标签示例）与浏览器预览面板，`automations` / `extensions`
-  分别展示自动化浮层（含示例计划任务）与扩展面板）。
+  分别展示自动化浮层（含示例计划任务）与扩展面板，`files` / `files-md` / `files-code` 分别展示工作区文件树、
+  Markdown 渲染预览（含代码块）与 Go 源码视图示例）。
 
 ## 安装程序（推荐）
 
@@ -284,6 +303,30 @@ $env:PATH   = "$env:GOROOT\bin;D:\MinGW\mingw64\bin;$env:PATH"
   `list_directory`、`read_file`（`notes.txt`、`hello.go`）、`run_command`（`echo WIN7_SKILL_OK & echo EXITCODE=%ERRORLEVEL%`
   → `WIN7_SKILL_OK`、`EXITCODE=0`），最终回答以 `SKILL win7-check loaded` 结尾。
 
+文件面板在同一台 Win7 虚拟机（深色 Catppuccin Frappe 主题）中实测通过（同时修复了两个 Win7 专属问题：Win7 GDI+ 6.1
+无法加载 CFF `.otf` 私有字体导致 CommitMono 静默回退成 Tahoma，以及多色 span 逐段测量造成的字距漂移）：
+
+- 点击标签栏文档图标或按 `Ctrl+P`：右侧出现「文件」分屏面板，标题栏含「工作区文件」树标签；文件树显示工作区根路径
+  `C:\OpenCode\workspace` 与真实条目 `.opencode/`、`src/`、`hello.go`、`notes.txt`、`opencode.json`、`preview.html`、`README.md`；
+- 点击 `src` 目录展开（箭头朝下、`util.go` 缩进显示），再次点击折叠；点击 `util.go` 打开源码视图（`go` 标签、`110 B · 7 行`、
+  行号、语法高亮、制表符展开、默认开启「换行」时续行不重复行号）；
+- 点击 `README.md`：默认以 Markdown 渲染预览打开（`markdown` 标签、`165 B · 7 行`、标题 `Demo Workspace`、段落与列表）；
+  点击工具栏「源码」切到带行号的 Markdown 原始文本（按钮变为「预览」「换行」「复制」），再点「预览」切回渲染；
+- 点击 `preview.html`：源码视图显示 `html · 3 KB · 70 行`，滚动后点「换行」可见自动换行与取消换行的效果；
+- 点击「复制」出现 toast「已复制文件内容」，在输入框 `Ctrl+V` 可粘贴出 README 全文（以 `# Demo Workspace` 开头）；
+- 点击文件标签上的 `×` 关闭 `README.md` 标签并回到树标签；点击面板标题栏 `×` 关闭面板、会话卡片恢复全宽；
+  按 `Ctrl+P` 可重新打开文件面板；
+- 工作区浮层：文件列表每行可点击（悬停高亮并显示「打开」），点击 `notes.txt` 直接在文件面板打开该文件
+  （`txt · 50 B · 1 行`）；底部「浏览工作区文件 · 文件面板」按钮切到文件面板的树标签；工具列表新增 `load_skill 加载技能`；
+- 在源码视图内滚动鼠标滚轮：`preview.html` 从第 1–8 行滚到第 11–16 行，滚动条滑块同步下移；
+- 拖动分隔条：文件面板变宽（约 420 → 620px），源码按新宽度重新换行、会话卡片相应变窄；
+- 互斥：点击终端图标后文件面板关闭并切到终端（保留已打开的文件标签/滚动位置），再点文件图标恢复文件面板；
+  点击地球图标打开浏览器时文件面板同样让位，再点文件图标浏览器隐藏、文件面板恢复。
+
+![Win7 虚拟机：文件面板（工作区文件树）](docs/screenshot-vm-win7-files-tree.png)
+![Win7 虚拟机：README.md 的 Markdown 渲染预览](docs/screenshot-vm-win7-files-markdown.png)
+![Win7 虚拟机：README.md 源码视图（CommitMono、行号、语法高亮、自动换行）](docs/screenshot-vm-win7-files-source.png)
+![Win7 虚拟机：文件面板与终端互斥切换](docs/screenshot-vm-win7-files-terminal-exclusive.png)
 ![Win7 虚拟机：浏览器面板（工作区目录列表）](docs/screenshot-vm-win7-browser-open.png)
 ![Win7 虚拟机：浏览器渲染 preview.html 并执行脚本（JS_OK）](docs/screenshot-vm-win7-browser-preview.png)
 ![Win7 虚拟机：点击页面链接跳转到 notes.txt（地址栏同步）](docs/screenshot-vm-win7-browser-notes.png)
@@ -322,6 +365,12 @@ $env:PATH   = "$env:GOROOT\bin;D:\MinGW\mingw64\bin;$env:PATH"
 ![离屏快照：自动化浮层（深色 Catppuccin Frappe）](docs/screenshot-rune-automations-dark.png)
 ![离屏快照：扩展面板（Rune 浅色 oc-2）](docs/screenshot-rune-extensions-light.png)
 ![离屏快照：扩展面板（深色 Catppuccin Frappe）](docs/screenshot-rune-extensions-dark.png)
+![离屏快照：工作区文件树（Rune 浅色 oc-2）](docs/screenshot-rune-files-light.png)
+![离屏快照：工作区文件树（深色 Catppuccin Frappe）](docs/screenshot-rune-files-dark.png)
+![离屏快照：Markdown 渲染预览（Rune 浅色 oc-2）](docs/screenshot-rune-files-md-light.png)
+![离屏快照：Markdown 渲染预览（深色 Catppuccin Frappe）](docs/screenshot-rune-files-md-dark.png)
+![离屏快照：Go 源码视图（Rune 浅色 oc-2）](docs/screenshot-rune-files-code-light.png)
+![离屏快照：Go 源码视图（深色 Catppuccin Frappe）](docs/screenshot-rune-files-code-dark.png)
 ![离屏快照：分屏浏览器预览（Rune 浅色 oc-2）](docs/screenshot-rune-browser-light.png)
 ![离屏快照：分屏浏览器预览（深色 Catppuccin Frappe）](docs/screenshot-rune-browser-dark.png)
 ![离屏快照：oc-2 深色模式](docs/screenshot-rune-dark-oc2.png)
@@ -345,13 +394,15 @@ $env:PATH   = "$env:GOROOT\bin;D:\MinGW\mingw64\bin;$env:PATH"
 | `automations.go` | 自动化计划任务：`Automation` 模型与 `automations.json` 持久化、间隔/每日时间计划计算、每秒 `tickAutomations` 调度与 `fireAutomation` 触发（复用正常 Agent 循环）、浮层绘制。 |
 | `automation_dialog.go` | 自动化模态编辑对话框（`AutomationWindow`，580×548）：名称/间隔/每日时间/提示词原生 EDIT、实时「下次运行」预览、校验提示、保存/取消/删除自动化。 |
 | `extensions.go` | 扩展面板：技能发现（工作区与主目录 `.opencode`/`.claude`/`.agents` 的 `skills` + `SKILL.md` frontmatter）、插件清单（`opencode.json(c)` 的 `"plugin"` 数组与 `.opencode\plugin` 文件）、LSP 检测（按工作区源文件扩展名统计 + `PATH` 查找服务器）、浮层绘制。 |
+| `files.go` | 工作区文件面板（右侧第三分屏）：`fileTab` 状态与多文件标签、`readTreeDir`/`fileTreeRows` 缓存文件树（跳过 `node_modules`/`.git`，上限 600 行）、`loadFileTab`（512 KB / 4000 行上限、`binaryLikely` 二进制检测、制表符展开、`highlightCode` 高亮）、`langFromPath`/`formatFileSize`、Markdown 预览（复用 `parseMarkdownBlocks`/`paintBlocks` 并过滤可见区复制按钮）与源码视图（行号栏、`wrapCodeSpans` 按等宽单元格软换行、用“哨兵字形”差值测量真实 advance 消除 Win7 GDI+ 字距漂移）、工具栏（源码/预览、换行、复制）、树与查看器绘制及滚动条。 |
 | `ui_layout.go` | Rune 布局几何（标签栏/卡片/Composer/面板）、命中区域、消息布局缓存、工具摘要（含「加载技能」）。 |
-| `ui_paint.go` | 全部 GDI+ 绘制：标签栏（含时钟/插头图标）、会话卡片、对话、Markdown 块、代码块（复制按钮）、工具卡片、欢迎页、Composer、toast、会话/工作区/自动化/扩展浮层。 |
+| `ui_paint.go` | 全部 GDI+ 绘制：标签栏（含时钟/插头/文档图标）、会话卡片、对话、Markdown 块、代码块（复制按钮）、工具卡片、欢迎页、Composer、toast、会话/工作区/自动化/扩展浮层。 |
 | `markdown.go` | Markdown 块级/行内解析、CJK 断行、语法高亮（syntax token）、Inter/CommitMono 字体规格。 |
 | `gfx.go`、`gp.c`、`gp.h` | GDI+ flat API 绑定（私有字体注册、PNG 绘制）、主题颜色变量、离屏 DIB。 |
 | `desktop_theme_gen.go` | **自动生成**：上游 `theme.json`/`themes.json`（oc-2）解析出的 107 个浅色/深色 token、147 个调色板色、616 条 zh.json 文案。 |
-| `desktop_assets.go` | `go:embed` 内嵌上游字体与图标，解出到 `%LOCALAPPDATA%\OpenCodeWin7\desktop-assets`。 |
+| `desktop_assets.go` | `go:embed` 内嵌上游字体与图标（InterVariable.ttf + TrueType 化后的 CommitMono TTF + icon.png），解出到 `%LOCALAPPDATA%\OpenCodeWin7\desktop-assets`。 |
 | `scripts/gen_from_desktop.py` | 从 `packages/desktop` 生成主题/文案并复制字体与图标。 |
+| `scripts/make_win7_ttf_fonts.py` | 把上游 `CommitMono-*.otf`（CFF）转为 TrueType `glyf` 的 `CommitMono-*.ttf`（fontTools + cu2qu），使 Win7 GDI+ 能加载 |
 | `win32.go` | user32 / gdi32 / kernel32 系统调用封装（含剪贴板）。 |
 | `snapshot.go` | 离屏 PNG 渲染与演示状态。 |
 | `win7.rc`、`win7.manifest`、`icon.ico` | 图标（上游 icon-prod/icon.ico）、DPI 感知清单、版本信息资源。 |
@@ -365,8 +416,12 @@ $env:PATH   = "$env:GOROOT\bin;D:\MinGW\mingw64\bin;$env:PATH"
 - 上游 `packages/desktop` 的 Rust/Rune 源码本身无法在 Win7 上编译运行（见上文证据），本客户端是使用其
   主题、字体、图标、中文文案与界面结构的 **Win7 原生移植层**，Go 源码实现界面与交互。
 - 当前覆盖了原生桌面的核心界面与功能（会话标签、面板、对话/流式/推理/代码/工具卡片、Composer、设置、复制、
-  47 套上游主题切换与深色模式、可调分屏 + 多标签终端面板、嵌入式浏览器/本地 HTML 预览面板、自动化计划任务、
-  扩展面板（技能 / 插件 / LSP 检测）与 `load_skill` 技能加载工具），但尚未实现上游完整桌面端的全部能力，主要包括：
+  47 套上游主题切换与深色模式、可调分屏 + 多标签终端面板、嵌入式浏览器/本地 HTML 预览面板、工作区文件面板
+  （文件树 / 文件标签 / Markdown 渲染预览与源码切换 / 代码查看）、自动化计划任务、扩展面板（技能 / 插件 / LSP 检测）与
+  `load_skill` 技能加载工具），但尚未实现上游完整桌面端的全部能力，主要包括：
+  - **文件面板为只读查看**：不支持在面板内编辑/保存文件（`write_file` 工具仍可写文件）、图片/PDF/Office/视频预览、
+    差异视图、工作区内全文查找/替换、文件监听热刷新（树在面板刷新/重启后重新读取）；文件树隐藏 `node_modules` 与 `.git`；
+    读取上限 512 KB / 4000 行；已打开文件标签仅在本次运行内保留（不持久化到磁盘）；
   - **JS/TS 插件仅列出不执行**：插件运行需要 Bun 运行时（Win7 无法运行），扩展面板只显示 `"plugin"` 配置项与
     `.opencode\plugin` 文件清单；
   - **LSP 仅做本地检测**：按工作区源码文件扩展名与 `PATH` 检测语言服务器是否安装并展示状态，尚未启动真正的语言
@@ -375,8 +430,9 @@ $env:PATH   = "$env:GOROOT\bin;D:\MinGW\mingw64\bin;$env:PATH"
     「每日 HH:MM」（上游的 cron/事件等计划形式、审批流程未接入）；同一时间只运行一个生成任务，到点遇到生成中会顺延；
   - **技能来源为本地目录**：扫描工作区与用户主目录的 `.opencode\skills`、`.claude\skills`、`.agents\skills`，不含
     远程技能市场/在线下载；
-  - 上游桌面端其余高级能力（如工作区文件树查看/编辑、Markdown 预览分栏、内置多引擎浏览器、Office 预览、自动更新、
-    多窗口等）尚未实现。
+  - 上游桌面端其余高级能力（如内置多引擎浏览器、Office 预览、自动更新、多窗口、子代理面板、命令面板等）尚未实现。
+- 字体：上游 CommitMono 以 CFF `.otf` 发布，Win7 GDI+ 无法加载，本移植版使用脚本从上游 OTF 无损转换出的 TrueType
+  `CommitMono-*.ttf`（字形与度量一致）；Inter 直接使用上游 `InterVariable.ttf`。
 - 浏览器面板使用 Windows 7 自带的 IE/MSHTML 内核（`atl.dll` + `Shell.Explorer.2`），不是 Chromium：渲染能力取决于
   本机 IE 版本（Win7 原版为 IE8，升级 IE11 后支持更多现代 CSS/JS）；首次打开会写入当前用户的
   `HKCU\Software\Microsoft\Internet Explorer\Main\FeatureControl\FEATURE_BROWSER_EMULATION` 以启用最新文档模式；

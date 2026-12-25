@@ -12,6 +12,7 @@ const (
 	termEditControlID    = 102
 	browserEditControlID = 103
 	cmdToggleTerminal    = 40001
+	cmdToggleFiles       = 40002
 )
 
 var (
@@ -358,6 +359,10 @@ func mainWndProc(hwnd, msg, wparam, lparam uintptr) uintptr {
 			appRef.toggleTerminal()
 			return 0
 		}
+		if appRef != nil && (wparam&0xFFFF) == cmdToggleFiles {
+			appRef.toggleFiles()
+			return 0
+		}
 	case wmClose:
 		if appRef != nil {
 			appRef.shutdown()
@@ -463,8 +468,11 @@ func runMain(cfg Config) int {
 		key   uint16
 		cmd   uint16
 	}
-	ae := accelEntry{fVirt: 0x09, key: 0xC0, cmd: cmdToggleTerminal} // FVIRTKEY(0x01)|FCONTROL(0x08), VK_OEM_3
-	accel, _, _ := user32.NewProc("CreateAcceleratorTableW").Call(uintptr(unsafe.Pointer(&ae)), 1)
+	ae := [2]accelEntry{
+		{fVirt: 0x09, key: 0xC0, cmd: cmdToggleTerminal}, // FVIRTKEY(0x01)|FCONTROL(0x08), VK_OEM_3 (Ctrl+`)
+		{fVirt: 0x09, key: 0x50, cmd: cmdToggleFiles},    // Ctrl+P: workspace files pane
+	}
+	accel, _, _ := user32.NewProc("CreateAcceleratorTableW").Call(uintptr(unsafe.Pointer(&ae[0])), 2)
 
 	var msg msgStruct
 	for {

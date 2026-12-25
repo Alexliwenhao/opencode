@@ -62,7 +62,7 @@ func comCall(obj uintptr, index int, args ...uintptr) uintptr {
 
 // --- geometry -----------------------------------------------------------------
 
-func (a *App) paneOpen() bool { return a.termOpen || a.browserOpen }
+func (a *App) paneOpen() bool { return a.termOpen || a.browserOpen || a.filesOpen }
 
 func (a *App) browserBarRect() rectF {
 	r := a.splitRect()
@@ -395,6 +395,7 @@ func (a *App) toggleBrowser() {
 		return
 	}
 	a.termOpen = false
+	a.filesOpen = false
 	a.browserOpen = true
 	a.panelOpen = ""
 	if a.splitW < 420 {

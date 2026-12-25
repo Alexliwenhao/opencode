@@ -8,6 +8,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -127,6 +128,23 @@ func renderSnapshot(path string, width, height int, demo bool, view, theme strin
 			app.panelOpen = "extensions"
 			app.editFocus = false
 			app.refreshExtensions()
+		case "files":
+			app.filesOpen = true
+			app.splitW = 440
+			app.editFocus = false
+			app.fileTabActive = 0
+		case "files-md":
+			app.filesOpen = true
+			app.splitW = 460
+			app.editFocus = false
+			app.fileTabs = []*fileTab{demoMarkdownTab()}
+			app.fileTabActive = 1
+		case "files-code":
+			app.filesOpen = true
+			app.splitW = 460
+			app.editFocus = false
+			app.fileTabs = []*fileTab{demoCodeTab()}
+			app.fileTabActive = 1
 		case "browser":
 			app.browserOpen = true
 			app.splitW = 480
@@ -172,6 +190,46 @@ func renderSnapshot(path string, width, height int, demo bool, view, theme strin
 	}
 	defer f.Close()
 	return png.Encode(f, dib.image())
+}
+
+// demoMarkdownTab / demoCodeTab provide deterministic file-viewer content for
+// the -snapshot-view files-md / files-code previews (they don't touch the host
+// workspace's files, so the screenshots are reproducible).
+func demoMarkdownTab() *fileTab {
+	content := "# OpenCode Win7 文件预览\n\n" +
+		"这是工作区文件的 **Markdown 渲染预览**，与对话中的 Markdown 使用同一套块级渲染器。\n\n" +
+		"## 支持的内容\n\n" +
+		"- 标题、段落、**粗体**、*斜体* 与 `行内代码`\n" +
+		"- 无序列表、有序列表与引用\n" +
+		"- 带语法高亮的围栏代码块（右上角可复制）\n\n" +
+		"```go\nfunc main() {\n    fmt.Println(\"Hello, Windows 7!\")\n}\n```\n\n" +
+		"> 点击工具栏「源码」可在预览与原始 Markdown 之间切换。\n\n" +
+		"1. 在左侧文件树中选择文件\n" +
+		"2. 打开的文件以标签页形式保留在标题栏\n" +
+		"3. 工具栏提供源码/预览、换行与复制按钮\n"
+	lines := strings.Split(content, "\n")
+	return &fileTab{Path: "README.md", Loaded: true, IsMD: true, Rendered: true, Wrap: true,
+		Lang: "markdown", Content: content, Size: int64(len(content)), LineCount: len(lines)}
+}
+
+func demoCodeTab() *fileTab {
+	content := "package main\n\n" +
+		"import (\n\t\"fmt\"\n\t\"os\"\n)\n\n" +
+		"// main prints a greeting for the Windows 7 workspace.\n" +
+		"func main() {\n" +
+		"\tname := \"Windows 7\"\n" +
+		"\tif len(os.Args) > 1 {\n" +
+		"\t\tname = os.Args[1]\n" +
+		"\t}\n" +
+		"\tfmt.Printf(\"Hello, %s!\\n\", name)\n" +
+		"}\n"
+	lines := strings.Split(content, "\n")
+	display := make([]string, len(lines))
+	for i, ln := range lines {
+		display[i] = strings.ReplaceAll(ln, "\t", "    ")
+	}
+	return &fileTab{Path: "hello.go", Loaded: true, IsMD: false, Wrap: true,
+		Lang: "go", Content: content, Code: highlightCode(display), Size: int64(len(content)), LineCount: len(lines)}
 }
 
 var _ = image.Rect
