@@ -1,0 +1,9 @@
+# Build outputs
+/dist/
+*.syso
+*.exe
+*.test
+*.test.exe
+
+# Local test fixtures and snapshots generated during development
+/testdata/

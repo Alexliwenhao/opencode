@@ -1,0 +1,274 @@
+//go:build windows
+
+package main
+
+import (
+	"syscall"
+	"unsafe"
+)
+
+const editControlID = 101
+
+var (
+	appRef       *App
+	dialogRef    *SettingsWindow
+	editOldProc  uintptr
+	swallowEnter bool
+
+	mainWndProcPtr = syscall.NewCallback(mainWndProc)
+	editWndProcPtr = syscall.NewCallback(editWindowProc)
+)
+
+func getSystemMetrics(idx int) int {
+	r, _, _ := user32.NewProc("GetSystemMetrics").Call(uintptr(idx))
+	return int(r)
+}
+
+func getStockObject(idx int) uintptr {
+	r, _, _ := gdi32.NewProc("GetStockObject").Call(uintptr(idx))
+	return r
+}
+
+func createUIFont() uintptr {
+	face, _ := syscall.UTF16PtrFromString("Microsoft YaHei")
+	h, _, _ := gdi32.NewProc("CreateFontW").Call(
+		uintptr(0xFFFFFFED), // -19 logical height (about 15px at 96 DPI with internal leading)
+		0, 0, 0,
+		400, // FW_NORMAL
+		0, 0, 0,
+		1, // DEFAULT_CHARSET
+		0, 0,
+		5, // CLEARTYPE_QUALITY
+		0,
+		uintptr(unsafe.Pointer(face)),
+	)
+	return h
+}
+
+func makeColor(r, g, b uint32) uintptr {
+	return uintptr(r | g<<8 | b<<16)
+}
+
+func handleEditColors(hdc uintptr) uintptr {
+	gdi32.NewProc("SetBkMode").Call(hdc, transparent)
+	gdi32.NewProc("SetBkColor").Call(hdc, rgb(255, 255, 255))
+	gdi32.NewProc("SetTextColor").Call(hdc, makeColor(31, 41, 55))
+	return getStockObject(0) // WHITE_BRUSH
+}
+
+func (a *App) paintToScreen(hdc uintptr) {
+	if a.dib == nil {
+		a.onResize()
+	}
+	if a.dib == nil {
+		return
+	}
+	g := newGraphics(a.dib.hdc, true)
+	if g == nil {
+		return
+	}
+	a.paintAll(g)
+	g.free()
+	a.dib.blit(hdc)
+}
+
+func editWindowProc(hwnd, msg, wparam, lparam uintptr) uintptr {
+	switch msg {
+	case wmKeyDown:
+		shift := getKeyState(vkShift)&0x8000 != 0
+		ctrl := getKeyState(vkControl)&0x8000 != 0
+		if wparam == vkReturn && !shift {
+			swallowEnter = true
+			if appRef != nil && !appRef.anyStreaming() {
+				appRef.submitFromEdit()
+			}
+			return 0
+		}
+		swallowEnter = false
+		if ctrl && appRef != nil {
+			switch wparam {
+			case 'N', 'O', 0xBC, 0xBE:
+				appRef.onKey(int(wparam))
+				return 0
+			}
+		}
+		if wparam == vkEscape && appRef != nil {
+			appRef.onKey(vkEscape)
+			return 0
+		}
+	case wmChar:
+		if wparam == '\r' && swallowEnter {
+			swallowEnter = false
+			return 0
+		}
+	case wmMouseWheel:
+		if appRef != nil {
+			delta := int(int16((wparam >> 16) & 0xffff))
+			appRef.onWheel(delta)
+		}
+		return 0
+	case wmSetFocus:
+		if appRef != nil {
+			appRef.editFocus = true
+			appRef.syncEditVisibility()
+			invalidate(appRef.hwnd)
+		}
+	case wmKillFocus:
+		if appRef != nil {
+			appRef.editFocus = false
+			appRef.syncEditVisibility()
+			invalidate(appRef.hwnd)
+		}
+	}
+	r := callWindowProc(editOldProc, hwnd, msg, wparam, lparam)
+	if appRef != nil {
+		switch msg {
+		case wmChar, wmKeyUp, 0x0302, 0x0303, 0x0304:
+			invalidate(appRef.hwnd)
+		}
+	}
+	return r
+}
+
+func mainWndProc(hwnd, msg, wparam, lparam uintptr) uintptr {
+	switch msg {
+	case wmPaint:
+		var ps paintStruct
+		hdc, _, _ := user32.NewProc("BeginPaint").Call(hwnd, uintptr(unsafe.Pointer(&ps)))
+		if appRef != nil {
+			appRef.paintToScreen(hdc)
+		}
+		user32.NewProc("EndPaint").Call(hwnd, uintptr(unsafe.Pointer(&ps)))
+		return 0
+	case wmEraseBkgnd:
+		return 1
+	case wmSize:
+		if appRef != nil && hwnd == appRef.hwnd {
+			appRef.onResize()
+		}
+		return 0
+	case wmMouseMove:
+		if appRef != nil {
+			x, y := lowLevelMouse(lparam)
+			appRef.onMouseMove(x, y)
+		}
+		return 0
+	case wmLButtonDown, wmLButtonDblClk:
+		if appRef != nil {
+			x, y := lowLevelMouse(lparam)
+			appRef.onMouseDown(x, y)
+		}
+		return 0
+	case wmLButtonUp:
+		if appRef != nil {
+			x, y := lowLevelMouse(lparam)
+			appRef.onMouseUp(x, y)
+		}
+		return 0
+	case wmMouseWheel:
+		if appRef != nil {
+			delta := int(int16((wparam >> 16) & 0xffff))
+			appRef.onWheel(delta)
+		}
+		return 0
+	case wmTimer:
+		if appRef != nil {
+			appRef.onTimer()
+		}
+		return 0
+	case wmKeyDown:
+		if appRef != nil {
+			appRef.onKey(int(wparam))
+		}
+		return 0
+	case wmUserRefresh:
+		if appRef != nil {
+			appRef.onRefresh()
+		}
+		return 0
+	case wmCtlColorEdit:
+		return handleEditColors(wparam)
+	case wmGetMinMaxInfo:
+		if lparam != 0 {
+			mmi := (*minMaxInfo)(unsafe.Pointer(lparam))
+			mmi.minTrackSize = point{920, 620}
+		}
+		return 0
+	case wmClose:
+		if appRef != nil {
+			appRef.shutdown()
+		}
+		// allow the nested settings loop to unwind too
+		user32.NewProc("DestroyWindow").Call(hwnd)
+		return 0
+	case wmDestroy:
+		killTimer(hwnd, 1)
+		user32.NewProc("PostQuitMessage").Call(0)
+		return 0
+	}
+	r, _, _ := user32.NewProc("DefWindowProcW").Call(hwnd, msg, wparam, lparam)
+	return r
+}
+
+func runMain(cfg Config) int {
+	setProcessDPIAware()
+	gfxStart()
+	app := newApp(cfg)
+	appRef = app
+	app.autoScroll = true
+
+	registerClass("OpenCodeWin7Main", mainWndProcPtr, loadCursor(idcArrow))
+	screenW, screenH := getSystemMetrics(0), getSystemMetrics(1)
+	w, h := 1320, 860
+	if w > screenW-40 {
+		w = screenW - 40
+	}
+	if h > screenH-70 {
+		h = screenH - 70
+	}
+	if w < 920 {
+		w = 920
+	}
+	if h < 620 {
+		h = 620
+	}
+	x := (screenW - w) / 2
+	y := (screenH - h) / 2
+	const wsClipChildren = 0x02000000
+	hwnd := createWindow("OpenCodeWin7Main", "OpenCode for Windows 7", wsOverlappedWindow|wsClipChildren, 0, 0, int32(x), int32(y), int32(w), int32(h), 0)
+	if hwnd == 0 {
+		return 1
+	}
+	app.hwnd = hwnd
+
+	editStyle := uintptr(wsChild | wsVisible | wsTabStop | esMultiline | esAutoVScroll | esWantReturn | esNoHideSel)
+	app.editHwnd = createWindow("EDIT", "", editStyle, 0, hwnd, 0, 0, 10, 10, editControlID)
+	if app.editHwnd != 0 {
+		hf := createUIFont()
+		sendMessage(app.editHwnd, wmSetFont, hf, 1)
+		sendMessage(app.editHwnd, 0x00D3, 1|2, uintptr(8|(8<<16))) // EM_SETMARGINS
+		sendMessage(app.editHwnd, 0x00C5, 100000, 0)                // EM_SETLIMITTEXT
+		editOldProc = setWindowLongPtr(app.editHwnd, -4, editWndProcPtr)
+	}
+
+	if screenH <= 900 {
+		showWindow(hwnd, swShowMaximized)
+	} else {
+		showWindow(hwnd, swShowNormal)
+	}
+	updateWindow(hwnd)
+	setTimer(hwnd, 1, 50)
+	app.syncEditVisibility()
+	app.focusEdit()
+
+	var msg msgStruct
+	for {
+		r, _, _ := user32.NewProc("GetMessageW").Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0)
+		if int32(r) <= 0 {
+			break
+		}
+		user32.NewProc("TranslateMessage").Call(uintptr(unsafe.Pointer(&msg)))
+		user32.NewProc("DispatchMessageW").Call(uintptr(unsafe.Pointer(&msg)))
+	}
+	return 0
+}

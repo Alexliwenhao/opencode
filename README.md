@@ -80,6 +80,14 @@ brew install --cask opencode-desktop
 
 To build OpenCode (Rune) from source or try `dev` desktop builds, see [`packages/desktop`](./packages/desktop).
 
+### Windows 7
+
+The Bun/Rust desktop builds require Windows 10 or newer. For **Windows 7 SP1 (x64)** this repository includes a
+self-contained native GDI+ desktop edition with streaming chat, Markdown rendering, sessions, an OpenAI-compatible
+provider configuration dialog and local coding tools. It has no runtime dependencies beyond DLLs that ship with
+Windows 7. See [`packages/win7`](./packages/win7) for the build instructions, configuration reference and
+Docker/VNC acceptance-test script.
+
 #### Installation Directory
 
 The install script installs OpenCode to `$HOME/.opencode/bin`.

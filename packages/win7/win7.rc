@@ -1,0 +1,36 @@
+#include <winver.h>
+
+// Application icon (resource id 1, also used at runtime for the window icon).
+1 ICON "icon.ico"
+
+// Application manifest (RT_MANIFEST = 24, CREATEPROCESS_MANIFEST_RESOURCE_ID = 1).
+1 24 "win7.manifest"
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION 2,6,7,1
+ PRODUCTVERSION 2,6,7,1
+ FILEFLAGSMASK 0x3fL
+ FILEFLAGS 0x0L
+ FILEOS 0x40004L
+ FILETYPE 0x1L
+ FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "CompanyName", "OpenCode Win7 Edition"
+            VALUE "FileDescription", "OpenCode for Windows 7"
+            VALUE "FileVersion", "2.6.7-win7.1"
+            VALUE "InternalName", "opencode-win7"
+            VALUE "LegalCopyright", "MIT License"
+            VALUE "OriginalFilename", "opencode-win7.exe"
+            VALUE "ProductName", "OpenCode for Windows 7"
+            VALUE "ProductVersion", "2.6.7-win7.1"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END
