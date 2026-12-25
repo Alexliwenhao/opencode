@@ -87,10 +87,21 @@ $env:PATH   = "$env:GOROOT\bin;C:\mingw64\bin;$env:PATH"
 .\scripts\run-win7-vm.ps1 -Iso D:\iso\win7-pro-x64.iso -Shared .\dist
 ```
 
+- 虚拟机磁盘默认保存在 Docker 命名卷 `<容器名>-storage`（默认 `opencode-win7-storage`）中，稀疏磁盘不会占满宿主机；传入 `-Storage D:\vm\win7` 可改用普通目录（Docker Desktop 的 9p 绑定挂载会预分配整块磁盘，不推荐）。
 - 没有 KVM 的主机（如 Docker Desktop / WSL2）会传入 `KVM=N DEBUG=Y`，QEMU 使用纯软件模拟（TCG），速度较慢但可用。
 - WSL2 若已开启嵌套虚拟化（`%USERPROFILE%\.wslconfig` 中 `nestedVirtualization=true`，重启 WSL 后执行
   `wsl -d docker-desktop -e sh -lc "modprobe kvm_amd"` 或 `kvm_intel` 生成 `/dev/kvm`），可加 `-Kvm` 参数启用硬件加速。
-- 进入 Windows 桌面后，打开共享文件夹 `\\host.lan\Shared`（或资源管理器中的 `Z:` 盘），运行 `opencode-win7.exe`。
+- 进入 Windows 桌面后，双击桌面上的 `Shared` 图标（即 `Z:` 盘），运行 `opencode-win7.exe` 或共享目录里的启动脚本；VNC / noVNC 可直接操作整个 Windows 桌面。
+
+已用上述脚本创建的一台 **Windows 7 Ultimate SP1 x64（6.1.7601）** 虚拟机实测通过（KVM 加速、1280×800、3 GB 内存，模型 `deepseek-v4-flash`）：
+
+- 点击「探索工作区」卡片：模型自动调用 `list_directory`、`read_file` 读取 `C:\OpenCode\workspace` 下的文件并流式输出 Markdown 回答；
+- 输入 `Reply with exactly: WIN7_VM_OK`：模型返回 `WIN7_VM_OK`，折叠的「思考过程」面板正常显示；
+- 打开设置（`Ctrl+,`）点击「测试连接」：提示 `连接成功：deepseek-v4-flash（服务端列出 8 个模型）`。
+
+![Win7 虚拟机中调用工具](docs/screenshot-vm-win7-explore.png)
+![Win7 虚拟机中对话](docs/screenshot-vm-win7-chat.png)
+![Win7 虚拟机中设置与测试连接](docs/screenshot-vm-win7-settings.png)
 
 ## 代码结构
 

@@ -114,13 +114,28 @@ Windows 7 SP1 x64 ISO, exposes VNC on port `5900` (and noVNC on `http://localhos
 .\scripts\run-win7-vm.ps1 -Iso D:\iso\win7-pro-x64.iso -Shared .\dist
 ```
 
-On hosts without KVM (for example Docker Desktop / WSL2) the script passes `KVM=N DEBUG=Y` and QEMU runs in
-software emulation (TCG), which is slow but works. Inside the guest, open `\\host.lan\Shared` (or drive `Z:`)
-and run `opencode-win7.exe`.
+- VM storage defaults to the Docker named volume `<name>-storage` (default `opencode-win7-storage`) so the
+  sparse disk image stays sparse. Pass `-Storage D:\vm\win7` to use a host folder instead (not recommended on
+  Docker Desktop: the 9p bind mount pre-allocates the whole disk image).
+- On hosts without KVM (for example Docker Desktop / WSL2) the script passes `KVM=N DEBUG=Y` and QEMU runs in
+  software emulation (TCG), which is slow but works.
+- With WSL2 nested virtualization you can pass `-Kvm` to use hardware acceleration. WSL2 needs
+  `nestedVirtualization=true` in `%USERPROFILE%\.wslconfig`, then `wsl --shutdown` and `wsl -d docker-desktop -e
+  sh -lc "modprobe kvm_amd"` (or `kvm_intel`) so `/dev/kvm` exists before running the script.
+- Inside the guest, open the desktop `Shared` icon (drive `Z:`), then run `opencode-win7.exe` or the launcher
+  script from the shared folder. VNC / noVNC control the whole Windows desktop.
 
-With WSL2 nested virtualization you can pass `-Kvm` to use hardware acceleration. WSL2 needs
-`nestedVirtualization=true` in `%USERPROFILE%\.wslconfig`, then `wsl --shutdown` and `wsl -d docker-desktop -e
-sh -lc "modprobe kvm_amd"` (or `kvm_intel`) so `/dev/kvm` exists before running the script.
+Verified on a **Windows 7 Ultimate SP1 x64 (6.1.7601)** VM created by the script (KVM, 1280x800, 3 GB RAM,
+`deepseek-v4-flash`):
+
+- Clicking the "探索工作区" card: the model calls `list_directory` and `read_file` on `C:\OpenCode\workspace` and
+  streams a Markdown answer.
+- Typing `Reply with exactly: WIN7_VM_OK` returns `WIN7_VM_OK` with the collapsible reasoning panel.
+- Opening Settings (`Ctrl+,`) and clicking "测试连接" reports `连接成功：deepseek-v4-flash（服务端列出 8 个模型）`.
+
+![Tools running in the Windows 7 VM](docs/screenshot-vm-win7-explore.png)
+![Chat in the Windows 7 VM](docs/screenshot-vm-win7-chat.png)
+![Settings and connection test in the Windows 7 VM](docs/screenshot-vm-win7-settings.png)
 
 ## Layout
 
