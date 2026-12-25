@@ -443,24 +443,30 @@ describe("localFiles", () => {
       const target = path.join(tmp.path, "sample.txt")
       const original = "original content\n".repeat(10)
       yield* Effect.promise(() => fs.writeFile(target, original))
-      const prototype = yield* Effect.promise(async () => {
-        const handle = await fs.open(target, "r")
-        await handle.close()
-        return Object.getPrototypeOf(handle) as fs.FileHandle
-      })
-      const write = prototype.write
-      // The first write lands a few bytes, the next one runs out of space, and the rollback writes succeed.
+      // Patch only the handle localFiles.write opens for the target: its first write lands a few bytes, the next
+      // one runs out of space, and the rollback writes go through.
+      const open = fs.open
       let calls = 0
-      const failing = function (this: fs.FileHandle, buffer: Uint8Array, offset: number, _: number, position: number) {
-        calls++
-        if (calls === 1) return write.call(this, buffer, offset, 4, position)
-        if (calls === 2)
-          return Promise.reject(Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" }))
-        return write.apply(this, arguments as never)
+      const patched = async (...args: Parameters<typeof fs.open>) => {
+        const handle = await open(...args)
+        if (args[0] !== target) return handle
+        const write = handle.write.bind(handle) as (...args: unknown[]) => Promise<unknown>
+        Object.assign(handle, {
+          write: (buffer: Uint8Array, offset: number, length: number, position: number) => {
+            calls++
+            if (calls === 1) return write(buffer, offset, Math.min(length, 4), position)
+            if (calls === 2)
+              return Promise.reject(
+                Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" }),
+              )
+            return write(buffer, offset, length, position)
+          },
+        })
+        return handle
       }
       const error = yield* Effect.acquireUseRelease(
         Effect.sync(() => {
-          prototype.write = failing as typeof write
+          fs.open = patched
         }),
         () =>
           Environment.localFiles
@@ -468,13 +474,19 @@ describe("localFiles", () => {
             .pipe(Effect.flip),
         () =>
           Effect.sync(() => {
-            prototype.write = write
+            fs.open = open
           }),
       )
       expect(error).toBeInstanceOf(Failed)
       expect(String(error.cause)).toContain("ENOSPC")
       expect(calls).toBeGreaterThan(2)
       expect(yield* Effect.promise(() => fs.readFile(target, "utf8"))).toBe(original)
+    }),
+  )
+
+  posixTest("writes to a character device", () =>
+    Effect.gen(function* () {
+      yield* Environment.localFiles.write("/dev/null", new TextEncoder().encode("discarded"))
     }),
   )
 

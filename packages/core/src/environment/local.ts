@@ -76,9 +76,18 @@ export const localFiles: Files = {
         throw error
       })
       if (handle === undefined) return fs.writeFile(value, bytes)
+      const info = await handle.stat().catch(async (error) => {
+        await handle.close()
+        throw error
+      })
+      // Devices and FIFOs cannot be read back or truncated: write to them as before.
+      if (!info.isFile()) {
+        await handle.close()
+        return fs.writeFile(value, bytes)
+      }
       try {
         // Only the first bytes.length bytes are overwritten before the final truncate.
-        const { size } = await handle.stat()
+        const { size } = info
         const previous = await readRange(handle, 0, Math.min(size, bytes.length))
         await writeAll(handle, bytes, 0).catch(async (error) => {
           await writeAll(handle, previous, 0)
