@@ -72,9 +72,10 @@ if ($existing) {
         "-p", "${VncPort}:$VncPort", "-p", "${WebPort}:8006",
         "-v", "${Iso}:/custom.iso:ro",
         "-v", "${Storage}:/storage",
-        "-v", "${Shared}:/shared",
-        $Image
+        "-v", "${Shared}:/shared"
     )
+    if ($Kvm) { $args += @("--device", "/dev/kvm") }
+    $args += $Image
     & docker @args
     if ($LASTEXITCODE -ne 0) { throw "docker run failed with exit code $LASTEXITCODE" }
 }

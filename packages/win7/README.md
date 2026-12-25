@@ -118,6 +118,10 @@ On hosts without KVM (for example Docker Desktop / WSL2) the script passes `KVM=
 software emulation (TCG), which is slow but works. Inside the guest, open `\\host.lan\Shared` (or drive `Z:`)
 and run `opencode-win7.exe`.
 
+With WSL2 nested virtualization you can pass `-Kvm` to use hardware acceleration. WSL2 needs
+`nestedVirtualization=true` in `%USERPROFILE%\.wslconfig`, then `wsl --shutdown` and `wsl -d docker-desktop -e
+sh -lc "modprobe kvm_amd"` (or `kvm_intel`) so `/dev/kvm` exists before running the script.
+
 ## Layout
 
 | File | Responsibility |
