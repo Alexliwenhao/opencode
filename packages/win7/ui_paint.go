@@ -3,263 +3,80 @@
 package main
 
 import (
+	"math"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
 )
 
-func (a *App) paintAll(g *Graphics) {
-	a.regions = a.regions[:0]
-	g.clear(colWhite)
-	a.paintSidebar(g)
-	a.paintHeader(g)
-	a.paintChat(g)
-	a.paintComposer(g)
-	a.paintToast(g)
+// The paint routines below implement the visual language of OpenCode's native
+// desktop client (packages/desktop, Rune): light oc-2 theme tokens generated
+// from apps/desktop/assets/theme.json, Inter + OpenMono type, the top session
+// tab strip, rounded white session card, Rune composer and settings surfaces.
+
+type tabEntry struct {
+	ID, Title       string
+	Active, Running bool
+	HasMessages     bool
+	Updated         int64
 }
 
-func (a *App) paintSidebar(g *Graphics) {
-	sw := a.sidebarW()
-	h := float32(a.height)
-	g.fillRect(0, 0, sw, h, colSidebar)
-	// very subtle top panel tint
-	g.fillRect(0, 0, sw, 76, 0xFF1B1E23)
-
-	// Brand mark
-	g.fillRound(22, 22, 36, 36, 11, colWhite)
-	g.line(32, 33, 39, 40, colSidebar, 2.6)
-	g.line(39, 40, 32, 47, colSidebar, 2.6)
-	g.line(43, 47, 51, 47, colAccent, 2.8)
-	g.text(font(uiFamily(), 17, 1), "OpenCode", 68, 23, sw-80, 26, colSidebarText, 0, false)
-	g.text(font(uiFamily(), 10.5, 0), "Windows 7 Edition", 69, 46, sw-80, 16, colSidebarMute, 0, false)
-
-	// New chat button
-	btn := rectF{18, 86, sw - 36, 44}
-	bg := colWhite
-	if a.hoverID == "new_chat" {
-		bg = 0xFFEFF3F8
-	}
-	g.fillRound(btn.x, btn.y, btn.w, btn.h, 12, bg)
-	cx, cy := btn.x+23, btn.y+btn.h/2
-	g.line(cx-6, cy, cx+6, cy, colInk, 2.2)
-	g.line(cx, cy-6, cx, cy+6, colInk, 2.2)
-	g.text(font(uiFamily(), 14, 1), "新建对话", btn.x+42, btn.y+11, 140, 22, colInk, 0, false)
-	g.text(font("Segoe UI", 10.5, 0), "Ctrl+N", btn.x+btn.w-64, btn.y+14, 52, 16, colFaint, 2, false)
-	a.addRegion("new_chat", "", btn)
-
-	// Sessions header
-	g.text(font(uiFamily(), 11.5, 1), "会话", 24, 148, 80, 18, colSidebarMute, 0, false)
-
-	type sessionView struct {
-		ID, Title, Preview string
-		Updated            int64
-		Active, Streaming  bool
-		Stamp              string
-	}
-	var views []sessionView
+func (a *App) tabEntries() []tabEntry {
 	a.mu.Lock()
 	activeID := a.store.ActiveID
 	streamSess := ""
 	if a.streaming {
 		streamSess = a.streamSession
 	}
+	var out []tabEntry
 	for _, s := range a.store.Sessions {
 		if s == nil {
 			continue
 		}
-		if !a.hasMessages(*s) && s.ID != activeID {
+		hm := a.hasMessages(*s)
+		if !hm && s.ID != activeID {
 			continue
 		}
-		if !a.hasMessages(*s) && s.ID == activeID && len(a.store.Sessions) > 1 {
-			continue
+		title := s.Title
+		if title == "" {
+			title = "新对话"
 		}
-		views = append(views, sessionView{
-			ID: s.ID, Title: s.Title, Preview: sessionPreview(s), Updated: s.UpdatedAt,
-			Active: s.ID == activeID, Streaming: s.ID == streamSess, Stamp: formatSessionStamp(s.UpdatedAt),
-		})
+		out = append(out, tabEntry{ID: s.ID, Title: title, Active: s.ID == activeID, Running: s.ID == streamSess, HasMessages: hm, Updated: s.UpdatedAt})
 	}
 	a.mu.Unlock()
-	sort.SliceStable(views, func(i, j int) bool { return views[i].Updated > views[j].Updated })
-
-	listTop := float32(170)
-	rowH := float32(58)
-	gap := float32(4)
-	bottomLimit := h - 124
-	visible := int((bottomLimit - listTop + gap) / (rowH + gap))
-	if visible < 0 {
-		visible = 0
-	}
-	for i, v := range views {
-		if i >= visible {
-			break
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Active != out[j].Active {
+			return out[i].Active
 		}
-		row := rectF{10, listTop + float32(i)*(rowH+gap), sw - 20, rowH}
-		hoverRow := a.hoverArg == v.ID && (a.hoverID == "session" || a.hoverID == "delete_session")
-		if v.Active {
-			g.fillRound(row.x, row.y, row.w, row.h, 10, colSidebarCard)
-			g.fillRound(row.x, row.y+13, 3, row.h-26, 2, 0xFF60A5FA)
-		} else if hoverRow {
-			g.fillRound(row.x, row.y, row.w, row.h, 10, 0xFF202329)
-		}
-		titleColor := uint32(0xFFD7DAE0)
-		if v.Active {
-			titleColor = colWhite
-		}
-		tf := font(uiFamily(), 13.5, 0)
-		if v.Active {
-			tf = font(uiFamily(), 13.5, 1)
-		}
-		titleW := row.w - 34
-		if hoverRow || v.Streaming {
-			titleW = row.w - 62
-		}
-		g.text(tf, v.Title, row.x+14, row.y+9, titleW, 21, titleColor, 0, true)
-		g.text(font(uiFamily(), 11, 0), v.Preview, row.x+14, row.y+31, row.w-30, 17, colSidebarMute, 0, true)
-		a.addRegion("session", v.ID, row)
-		if hoverRow {
-			del := rectF{row.x + row.w - 32, row.y + 15, 26, 26}
-			fill := uint32(0x00000000)
-			if a.hoverID == "delete_session" {
-				fill = 0xFF3A3F48
-			}
-			if fill != 0 {
-				g.fillRound(del.x, del.y, del.w, del.h, 7, fill)
-			}
-			g.line(del.x+9, del.y+9, del.x+17, del.y+17, 0xFFCDD3DC, 1.8)
-			g.line(del.x+17, del.y+9, del.x+9, del.y+17, 0xFFCDD3DC, 1.8)
-			a.addRegion("delete_session", v.ID, del)
-		} else if v.Streaming {
-			pulse := float32(0.45 + 0.35*float32((a.animTick/3)%2))
-			g.fillEllipse(row.x+row.w-24, row.y+24, 8, 8, withAlpha(0xFF60A5FA, uint8(255*pulse)))
-		}
-	}
-	if len(views) > visible && visible >= 0 {
-		y := listTop + float32(visible)*(rowH+gap) + 4
-		if y < bottomLimit-10 {
-			g.text(font(uiFamily(), 10.5, 0), "还有 "+itoa(len(views)-visible)+" 个更早会话", 24, y, sw-40, 16, 0xFF6B7280, 0, false)
-		}
-	}
-
-	// Model card
-	card := rectF{16, h - 112, sw - 32, 50}
-	cardBg := uint32(0xFF1F2228)
-	if a.hoverID == "model" {
-		cardBg = 0xFF272B33
-	}
-	g.fillRound(card.x, card.y, card.w, card.h, 12, cardBg)
-	dot := colGreen
-	if a.anyStreaming() {
-		dot = 0xFFF59E0B
-	}
-	g.fillEllipse(card.x+15, card.y+20, 9, 9, dot)
-	g.fillEllipse(card.x+15, card.y+20, 9, 9, withAlpha(0xFFFFFFFF, 0)) // no-op, keeps layout stable
-	modelName := a.cfg.Model
-	if modelName == "" {
-		modelName = "未配置模型"
-	}
-	g.text(font(uiFamily(), 12.5, 1), modelName, card.x+33, card.y+8, card.w-45, 19, colSidebarText, 0, true)
-	g.text(font(uiFamily(), 10.5, 0), "当前模型 · 点击配置", card.x+33, card.y+27, card.w-45, 16, colSidebarMute, 0, false)
-	a.addRegion("model", "", card)
-
-	// Settings button
-	setBtn := rectF{16, h - 54, sw - 32, 38}
-	if a.hoverID == "settings" {
-		g.fillRound(setBtn.x, setBtn.y, setBtn.w, setBtn.h, 10, 0xFF202329)
-	}
-	// gear icon
-	gx, gy := setBtn.x+19, setBtn.y+19
-	g.strokeEllipse(gx-5, gy-5, 10, 10, 0xFFB6BDC9, 1.7)
-	g.fillEllipse(gx-2, gy-2, 4, 4, 0xFFB6BDC9)
-	for i := 0; i < 8; i++ {
-		// small spokes drawn via axis-aligned lines/circles to stay crisp on GDI+
-		switch i {
-		case 0:
-			g.line(gx, gy-10, gx, gy-7, 0xFFB6BDC9, 1.7)
-		case 1:
-			g.line(gx, gy+7, gx, gy+10, 0xFFB6BDC9, 1.7)
-		case 2:
-			g.line(gx-10, gy, gx-7, gy, 0xFFB6BDC9, 1.7)
-		case 3:
-			g.line(gx+7, gy, gx+10, gy, 0xFFB6BDC9, 1.7)
-		case 4:
-			g.line(gx-7, gy-7, gx-5, gy-5, 0xFFB6BDC9, 1.7)
-		case 5:
-			g.line(gx+5, gy-5, gx+7, gy-7, 0xFFB6BDC9, 1.7)
-		case 6:
-			g.line(gx-7, gy+7, gx-5, gy+5, 0xFFB6BDC9, 1.7)
-		case 7:
-			g.line(gx+5, gy+5, gx+7, gy+7, 0xFFB6BDC9, 1.7)
-		}
-	}
-	g.text(font(uiFamily(), 13, 0), "设置", setBtn.x+43, setBtn.y+9, 120, 21, 0xFFD7DAE0, 0, false)
-	g.text(font("Segoe UI", 10.5, 0), "Ctrl+,", setBtn.x+setBtn.w-58, setBtn.y+11, 46, 16, 0xFF6B7280, 2, false)
-	a.addRegion("settings", "", setBtn)
+		return out[i].Updated > out[j].Updated
+	})
+	return out
 }
 
-func (a *App) paintHeader(g *Graphics) {
-	sw := a.sidebarW()
-	w := float32(a.width)
-	g.fillRect(sw, 0, w-sw, a.headerH(), colWhite)
-	g.fillRect(sw, a.headerH()-1, w-sw, 1, colLineSoft)
-
-	sess := a.currentSessionCopy()
-	title := sess.Title
-	if title == "" {
-		title = "新对话"
-	}
-	streaming := a.isStreamingFor(sess.ID)
-	pillW := float32(112)
-	gearX := w - 28 - 34
-	rightLimit := gearX - 18
-	titleW := rightLimit - pillW - 20 - (sw + 30)
-	if titleW < 120 {
-		titleW = 120
-	}
-	g.text(font(uiFamily(), 17, 1), title, sw+30, 14, titleW, 26, colInk, 0, true)
-	ws := compactPath(absWorkspace(a.cfg.Workspace), 58)
-	sub := ws + "  ·  " + itoa(len(sess.Messages)) + " 条消息"
-	g.text(font(uiFamily(), 11.5, 0), sub, sw+30, 41, titleW, 18, colMuted, 0, true)
-
-	// status pill
-	pill := rectF{rightLimit - pillW, 18, pillW, 32}
-	g.fillRound(pill.x, pill.y, pill.w, pill.h, 16, 0xFFF3F4F6)
-	dotCol := uint32(0xFF22C55E)
-	label := "已就绪"
-	if streaming {
-		label = "生成中…"
-		dotCol = 0xFFF59E0B
-		t := float32(0.35 + 0.35*float32((a.animTick/2)%2))
-		g.fillEllipse(pill.x+15, pill.y+9, 14, 14, withAlpha(0xFFF59E0B, uint8(90*t)))
-	} else if a.anyStreaming() {
-		label = "后台生成中"
-		dotCol = 0xFFF59E0B
-	}
-	g.fillEllipse(pill.x+13, pill.y+12, 8, 8, dotCol)
-	g.text(font(uiFamily(), 11.5, 1), label, pill.x+27, pill.y+7, pill.w-34, 19, colInkSoft, 0, false)
-
-	// settings gear button
-	gb := rectF{gearX, 17, 34, 34}
-	if a.hoverID == "settings" {
-		g.fillRound(gb.x, gb.y, gb.w, gb.h, 9, colPanel)
-	}
-	g.strokeRound(gb.x+0.5, gb.y+0.5, gb.w-1, gb.h-1, 9, colLineSoft, 1)
-	drawGear(g, gb.x+17, gb.y+17, 6.5, colInkSoft)
-	a.addRegion("settings", "", gb)
+func (a *App) paintAll(g *Graphics) {
+	a.regions = a.regions[:0]
+	g.clear(colBgDeep)
+	a.paintTabBar(g)
+	a.paintMainCard(g)
+	a.paintComposer(g)
+	a.paintToast(g)
+	a.paintPanels(g)
 }
 
 func drawGear(g *Graphics, cx, cy, r float32, col uint32) {
-	g.strokeEllipse(cx-r*0.62, cy-r*0.62, r*1.24, r*1.24, col, 1.7)
-	g.fillEllipse(cx-2, cy-2, 4, 4, col)
-	g.line(cx, cy-r*1.42, cx, cy-r*0.88, col, 1.8)
-	g.line(cx, cy+r*0.88, cx, cy+r*1.42, col, 1.8)
-	g.line(cx-r*1.42, cy, cx-r*0.88, cy, col, 1.8)
-	g.line(cx+r*0.88, cy, cx+r*1.42, cy, col, 1.8)
-	d := r * 0.78
-	g.line(cx-d, cy-d, cx-d*0.55, cy-d*0.55, col, 1.8)
-	g.line(cx+d, cy-d, cx+d*0.55, cy-d*0.55, col, 1.8)
-	g.line(cx-d, cy+d, cx-d*0.55, cy+d*0.55, col, 1.8)
-	g.line(cx+d, cy+d, cx+d*0.55, cy+d*0.55, col, 1.8)
+	g.strokeEllipse(cx-r+1.2, cy-r+1.2, 2*r-2.4, 2*r-2.4, col, 1.6)
+	for i := 0; i < 8; i++ {
+		a := float64(i) * math.Pi / 4
+		x1 := cx + float32(math.Cos(a))*(r-1.4)
+		y1 := cy + float32(math.Sin(a))*(r-1.4)
+		x2 := cx + float32(math.Cos(a))*(r+1.6)
+		y2 := cy + float32(math.Sin(a))*(r+1.6)
+		g.line(x1, y1, x2, y2, col, 1.7)
+	}
+	g.fillEllipse(cx-1.2, cy-1.2, 2.4, 2.4, col)
 }
 
 func compactPath(p string, maxRunes int) string {
@@ -268,15 +85,194 @@ func compactPath(p string, maxRunes int) string {
 		return p
 	}
 	keep := maxRunes - 1
-	if keep < 8 {
-		keep = 8
+	if keep < 1 {
+		keep = 1
 	}
 	return "…" + string(r[len(r)-keep:])
 }
 
+func drawBadge(g *Graphics, x, y, size, radius float32, letter string, fontPx float32, bg, fg uint32) {
+	g.fillRound(x, y, size, size, radius, bg)
+	f := font(uiFamily(), fontPx, 1)
+	g.text(f, letter, x, y+(size-fontPx*1.32)/2-0.5, size, size, fg, 1, false)
+}
+
+// --- top tab strip -----------------------------------------------------------
+
+func (a *App) paintTabBar(g *Graphics) {
+	w := float32(a.width)
+	g.fillRect(0, 0, w, a.tabBarH(), colBgDeep)
+
+	// Left chrome icons: sessions menu, workspace panel, quick open.
+	iconBtn := func(id string, ix float32, draw func(cx, cy float32, col uint32)) {
+		r := rectF{ix, 9, 28, 28}
+		if a.hoverID == id || (id == "toggle_sessions" && (a.panelOpen == "sessions")) || (id == "toggle_panel" && a.panelOpen == "workspace") {
+			g.fillRound(r.x, r.y, r.w, r.h, 7, colLayer2)
+		}
+		col := colIconMuted
+		if a.hoverID == id {
+			col = colInk
+		}
+		draw(r.x+r.w/2, r.y+r.h/2, col)
+		a.addRegion(id, "", r)
+	}
+	iconBtn("toggle_sessions", 12, func(cx, cy float32, col uint32) {
+		for i := 0; i < 3; i++ {
+			g.line(cx-7, cy-5+float32(i)*5, cx+7, cy-5+float32(i)*5, col, 1.6)
+		}
+	})
+	iconBtn("toggle_panel", 44, func(cx, cy float32, col uint32) {
+		g.strokeRound(cx-7, cy-7, 6, 6, 2, col, 1.5)
+		g.strokeRound(cx+1, cy-7, 6, 6, 2, col, 1.5)
+		g.strokeRound(cx-7, cy+1, 6, 6, 2, col, 1.5)
+		g.strokeRound(cx+1, cy+1, 6, 6, 2, col, 1.5)
+	})
+	iconBtn("quick_open", 76, func(cx, cy float32, col uint32) {
+		g.strokeEllipse(cx-7, cy-7, 11, 11, col, 1.6)
+		g.line(cx+2, cy+2, cx+7, cy+7, col, 1.7)
+	})
+
+	// Right controls: status + settings gear.
+	gearR := rectF{w - 12 - 28, 9, 28, 28}
+	if a.hoverID == "settings" {
+		g.fillRound(gearR.x, gearR.y, gearR.w, gearR.h, 7, colLayer2)
+	}
+	drawGear(g, gearR.x+14, gearR.y+14, 6.2, colInkSoft)
+	a.addRegion("settings", "", gearR)
+
+	status := "已就绪"
+	dotCol := colGreen
+	if a.isStreamingFor(a.activeSessionID()) {
+		status = "生成中…"
+		dotCol = colYellowIcon
+	} else if a.anyStreaming() {
+		status = "后台生成中…"
+		dotCol = colYellowIcon
+	}
+	sf := font(uiFamily(), 11.5, 0)
+	sw, _ := g.measure(sf, status)
+	sx := gearR.x - 12 - sw
+	g.fillEllipse(sx-12, 18, 7, 7, dotCol)
+	g.text(sf, status, sx, 14, sw+6, 18, colMuted, 0, false)
+
+	// Session tabs.
+	tabs := a.tabEntries()
+	x := float32(112)
+	limit := sx - 26
+	shown := 0
+	for _, t := range tabs {
+		titleW, _ := g.measure(font(uiFamily(), 12.5, 0), t.Title)
+		if titleW > 138 {
+			titleW = 138
+		}
+		tw := 10 + 18 + 6 + titleW + 12
+		if tw < 92 {
+			tw = 92
+		}
+		if x+tw > limit {
+			break
+		}
+		shown++
+		row := rectF{x, 8, tw, 30}
+		hover := a.hoverID == "session" && a.hoverArg == t.ID
+		bg := uint32(0)
+		if t.Active {
+			bg = colLayer3
+		} else if hover {
+			bg = colLayer2
+		}
+		if bg != 0 {
+			g.fillRound(row.x, row.y, row.w, row.h, 8, bg)
+		}
+		drawBadge(g, row.x+10, row.y+6, 18, 4, sessionBadgeLetter(t.Title), 10.5, colContrast, colSubmitText)
+		tf := font(uiFamily(), 12.5, 0)
+		titleCol := colMuted
+		if t.Active {
+			titleCol = colInk
+			tf = font(uiFamily(), 12.5, 1)
+		}
+		textW := tw - 10 - 18 - 6 - 10
+		if hover || t.Running {
+			textW -= 14
+		}
+		g.text(tf, t.Title, row.x+34, row.y+7, textW+4, 18, titleCol, 0, true)
+		a.addRegion("session", t.ID, row)
+		if hover {
+			del := rectF{row.x + tw - 24, row.y + 6, 18, 18}
+			if a.hoverID == "delete_session" && a.hoverArg == t.ID {
+				g.fillRound(del.x, del.y, del.w, del.h, 5, colHover)
+			}
+			dc := colIconMuted
+			if a.hoverID == "delete_session" && a.hoverArg == t.ID {
+				dc = colInk
+			}
+			g.line(del.x+6, del.y+6, del.x+12, del.y+12, dc, 1.4)
+			g.line(del.x+12, del.y+6, del.x+6, del.y+12, dc, 1.4)
+			a.addRegion("delete_session", t.ID, del)
+		} else if t.Running {
+			g.fillEllipse(row.x+tw-17, row.y+12, 6, 6, colYellowIcon)
+		}
+		x += tw + 4
+	}
+	_ = shown
+	// "+" new session button
+	plus := rectF{x + 2, 9, 28, 28}
+	if a.hoverID == "new_chat" {
+		g.fillRound(plus.x, plus.y, plus.w, plus.h, 7, colLayer2)
+	}
+	pc := colIconMuted
+	if a.hoverID == "new_chat" {
+		pc = colInk
+	}
+	g.line(plus.x+14-6, plus.y+14, plus.x+14+6, plus.y+14, pc, 1.6)
+	g.line(plus.x+14, plus.y+14-6, plus.x+14, plus.y+14+6, pc, 1.6)
+	a.addRegion("new_chat", "", plus)
+}
+
+// --- main rounded session card ----------------------------------------------
+
+func (a *App) paintMainCard(g *Graphics) {
+	card := a.mainCardRect()
+	g.fillRound(card.x, card.y+2, card.w, card.h, 12, 0x12000000)
+	g.fillRound(card.x, card.y, card.w, card.h, 12, colSurface)
+	g.strokeRound(card.x+0.5, card.y+0.5, card.w-1, card.h-1, 12, colLine, 1)
+
+	sess := a.currentSessionCopy()
+	title := sess.Title
+	if title == "" {
+		title = "新对话"
+	}
+	// Session header row inside the card.
+	drawBadge(g, card.x+18, card.y+12, 22, 5, sessionBadgeLetter(title), 12, colContrast, colSubmitText)
+	titleW := card.w - 260
+	g.text(font(uiFamily(), 15, 1), title, card.x+49, card.y+11, titleW, 24, colInk, 0, true)
+
+	// Model pill on the right.
+	model := firstNonEmpty(a.cfg.Model, "未配置模型")
+	mf := font(uiFamily(), 12, 0)
+	mw, _ := g.measure(mf, model)
+	pillW := 26 + mw + 24
+	pill := rectF{card.x + card.w - 16 - pillW, card.y + 9, pillW, 28}
+	pbg := colLayer1
+	if a.hoverID == "model" {
+		pbg = colLayer2
+	}
+	g.fillRound(pill.x, pill.y, pill.w, pill.h, 14, pbg)
+	g.strokeRound(pill.x+0.5, pill.y+0.5, pill.w-1, pill.h-1, 14, colLine, 1)
+	dot := colGreen
+	if a.anyStreaming() {
+		dot = colYellowIcon
+	}
+	g.fillEllipse(pill.x+11, pill.y+10, 7, 7, dot)
+	g.text(mf, model, pill.x+23, pill.y+5, mw+8, 18, colInkSoft, 0, true)
+	a.addRegion("model", "", pill)
+
+	g.fillRect(card.x+1, card.y+46, card.w-2, 1, colLineSoft)
+	a.paintChat(g)
+}
+
 func (a *App) paintChat(g *Graphics) {
 	chatR := a.chatRect()
-	g.fillRect(chatR.x, chatR.y, chatR.w, chatR.h, colWhite)
 	colX, colW := a.column()
 	sess := a.currentSessionCopy()
 	if !a.hasMessages(sess) {
@@ -308,7 +304,7 @@ func (a *App) paintChat(g *Graphics) {
 			total += gap
 		}
 	}
-	contentH := total + 24 + 26
+	contentH := total + 24 + 20
 	a.contentH = contentH
 	a.scrollMax = contentH - chatR.h
 	if a.scrollMax < 0 {
@@ -326,7 +322,7 @@ func (a *App) paintChat(g *Graphics) {
 
 	clipState := g.save()
 	g.clipRect(chatR.x, chatR.y, chatR.w, chatR.h)
-	y := chatR.y + 24 - a.scrollY
+	y := chatR.y + 20 - a.scrollY
 	visTop, visBottom := chatR.y-40, chatR.y+chatR.h+40
 	for i, m := range sess.Messages {
 		hgt := heights[i]
@@ -341,10 +337,9 @@ func (a *App) paintChat(g *Graphics) {
 	}
 	g.restore(clipState)
 
-	// Slim custom scrollbar
+	// Slim custom scrollbar.
 	if a.scrollMax > 0 {
-		track := rectF{chatR.x + chatR.w - 10, chatR.y + 10, 6, chatR.h - 20}
-		g.fillRound(track.x, track.y, track.w, track.h, 3, 0xFFF3F4F6)
+		track := rectF{chatR.x + chatR.w - 16, chatR.y + 10, 6, chatR.h - 20}
 		thumbH := chatR.h * chatR.h / contentH
 		if thumbH < 38 {
 			thumbH = 38
@@ -356,9 +351,9 @@ func (a *App) paintChat(g *Graphics) {
 		if a.scrollMax > 0 {
 			thumbY = track.y + (a.scrollY/a.scrollMax)*(track.h-thumbH)
 		}
-		col := uint32(0xFFCBD1D9)
+		col := uint32(0xFFD4D4D4)
 		if a.dragScroll {
-			col = 0xFF9CA3AF
+			col = 0xFFA3A3A3
 		}
 		g.fillRound(track.x, thumbY, track.w, thumbH, 3, col)
 	}
@@ -367,46 +362,39 @@ func (a *App) paintChat(g *Graphics) {
 func (a *App) paintUserMessage(g *Graphics, m Message, colX, colW, y float32) {
 	lines, bw, bh := a.userBubble(g, m.Content, colW)
 	bx := colX + colW - bw
-	g.fillRound(bx, y+2, bw, bh, 16, withAlpha(0xFF2563EB, 26))
-	g.fillRound(bx, y, bw, bh, 16, colAccent)
+	g.fillRound(bx, y, bw, bh, 14, colLayer2)
 	fBase := fontForStyle(styleNormal, bodySpec)
 	for i, line := range lines {
-		ly := y + 11 + float32(i)*24
+		ly := y + 10 + float32(i)*bodySpec.lineH
 		for _, sp := range line.spans {
-			ty := ly + (24-fBase.px*1.3)/2
-			g.text(fBase, sp.text, bx+14+sp.x, ty, sp.w+8, 24, colWhite, 0, false)
+			ty := ly + (bodySpec.lineH-fBase.px*1.32)/2
+			g.text(fBase, sp.text, bx+14+sp.x, ty, sp.w+8, bodySpec.lineH, colInk, 0, false)
 		}
 	}
 }
 
 func (a *App) paintAssistantMessage(g *Graphics, m Message, colX, colW, y float32, streaming bool) {
-	// avatar
-	ax, ay := colX, y+1
-	g.fillEllipse(ax, ay+1, 32, 32, withAlpha(0xFF111827, 24))
-	g.fillEllipse(ax, ay, 32, 32, colInk)
-	g.line(ax+9, ay+11, ax+14, ay+16, colWhite, 2.0)
-	g.line(ax+14, ay+16, ax+9, ay+21, colWhite, 2.0)
-	g.line(ax+18, ay+21, ax+24, ay+21, 0xFF60A5FA, 2.2)
+	// Small dark prompt badge, like the Rune session timeline.
+	drawBadge(g, colX, y, 20, 5, ">", 11, colContrast, colSubmitText)
 
-	textX := colX + 44
-	textW := colW - 44
-	// header row
+	textX := colX + 30
+	textW := colW - 30
 	g.text(font(uiFamily(), 13.5, 1), "OpenCode", textX, y-2, 86, 20, colInk, 0, false)
-	g.text(font("Segoe UI", 10.5, 0), formatClock(m.CreatedAt), textX+76, y+1, 60, 16, colFaint, 0, false)
+	g.text(font(uiFamily(), 11, 0), formatClock(m.CreatedAt), textX+74, y+1, 60, 16, colFaint, 0, false)
 	if m.Error {
-		badge := rectF{textX + textW - 66, y + 1, 62, 20}
-		g.fillRound(badge.x, badge.y, badge.w, badge.h, 10, 0xFFFEE2E2)
-		g.text(font(uiFamily(), 10.5, 1), "请求失败", badge.x+8, badge.y+3, 50, 15, 0xFFB91C1C, 0, false)
+		badge := rectF{textX + textW - 62, y + 1, 62, 20}
+		g.fillRound(badge.x, badge.y, badge.w, badge.h, 10, colRedBg)
+		g.text(font(uiFamily(), 10.5, 1), "请求失败", badge.x+8, badge.y+3, 50, 15, colRed, 0, false)
 	}
 
 	l := a.assistantMessageLayout(g, m, colW, streaming)
-	yCur := y + 23
+	yCur := y + 24
 
-	// reasoning toggle
+	// Reasoning disclosure.
 	if m.Reasoning != "" {
 		row := rectF{textX, yCur, textW, 28}
 		if a.hoverID == "reasoning" && a.hoverArg == m.ID {
-			g.fillRound(row.x, row.y, row.w, row.h, 7, colReasonBg)
+			g.fillRound(row.x, row.y, row.w, row.h, 7, colLayer1)
 		}
 		if l.reasoningExpanded {
 			g.polygon([]float32{textX + 3, yCur + 9, textX + 13, yCur + 9, textX + 8, yCur + 16}, colMuted)
@@ -417,7 +405,7 @@ func (a *App) paintAssistantMessage(g *Graphics, m Message, colX, colW, y float3
 		cnt := utf8.RuneCountInString(m.Reasoning)
 		g.text(font(uiFamily(), 11, 0), "· "+itoa(cnt)+" 字", textX+74, yCur+6, 100, 17, colFaint, 0, false)
 		if streaming && strings.TrimSpace(m.Content) == "" {
-			drawThinkingDots(g, textX+140, yCur+11, a.spinTick, colAccent)
+			drawThinkingDots(g, textX+140, yCur+11, a.spinTick, colIconMuted)
 		}
 		a.addRegion("reasoning", m.ID, row)
 		yCur += 28
@@ -425,10 +413,9 @@ func (a *App) paintAssistantMessage(g *Graphics, m Message, colX, colW, y float3
 			boxY := yCur
 			g.fillRound(textX, boxY, textW, l.reasonBoxH, 10, colReasonBg)
 			g.strokeRound(textX+0.5, boxY+0.5, textW-1, l.reasonBoxH-1, 10, colLineSoft, 1)
-			g.fillRound(textX, boxY+10, 3, l.reasonBoxH-20, 1.5, 0xFF93C5FD)
 			for i, line := range l.reasonLines {
 				ly := boxY + 10 + float32(i)*reasonSpec.lineH
-				drawLineSpans(g, line, textX+16, ly, reasonSpec, 0xFF6B7280, reasonSpec.lineH)
+				drawLineSpans(g, line, textX+14, ly, reasonSpec, colMuted, reasonSpec.lineH)
 			}
 			yCur += l.reasonBoxH + 8
 		} else {
@@ -438,37 +425,35 @@ func (a *App) paintAssistantMessage(g *Graphics, m Message, colX, colW, y float3
 
 	bodyStart := yCur
 	if m.Error {
-		g.fillRound(textX, bodyStart, textW, l.bodyH, 12, 0xFFFEF2F2)
-		g.strokeRound(textX+0.5, bodyStart+0.5, textW-1, l.bodyH-1, 12, 0xFFFECACA, 1)
+		g.fillRound(textX, bodyStart, textW, l.bodyH, 10, colRedBg)
+		g.strokeRound(textX+0.5, bodyStart+0.5, textW-1, l.bodyH-1, 10, 0xFFF2BBB7, 1)
 		fBase := fontForStyle(styleNormal, bodySpec)
 		for i, line := range l.errorLines {
 			ly := bodyStart + 12 + float32(i)*26
 			for _, sp := range line.spans {
-				g.text(fBase, sp.text, textX+12+sp.x, ly+(26-fBase.px*1.3)/2, sp.w+8, 26, 0xFFB91C1C, 0, false)
+				g.text(fBase, sp.text, textX+12+sp.x, ly+(26-fBase.px*1.32)/2, sp.w+8, 26, colRed, 0, false)
 			}
 		}
 		yCur += l.bodyH
 	} else {
-		curX, curY, cursorValid := a.paintBlocks(g, l.blocks, textX, bodyStart, textW, 0xFF1F2937)
+		curX, curY, cursorValid := a.paintBlocks(g, l.blocks, textX, bodyStart, textW, colInk)
 		yCur = bodyStart + l.bodyH
 		emptyContent := strings.TrimSpace(m.Content) == "" && len(m.ToolCalls) == 0
 		if emptyContent {
 			if streaming {
 				g.text(font(uiFamily(), 12.5, 0), "正在思考", textX, bodyStart+6, 70, 20, colMuted, 0, false)
-				drawThinkingDots(g, textX+62, bodyStart+15, a.spinTick, colAccent)
+				drawThinkingDots(g, textX+62, bodyStart+15, a.spinTick, colIconMuted)
 			} else if m.Reasoning == "" {
 				g.text(font(uiFamily(), 12.5, 0), "（没有文本内容）", textX, bodyStart+4, 240, 20, colFaint, 0, false)
 			}
 		} else if streaming && cursorValid && a.blinkOn {
-			g.fillRound(curX+3, curY+4, 7, 18, 2, colAccent)
+			g.fillRound(curX+3, curY+4, 2.5, 17, 1.2, colAccent)
 		} else if streaming && strings.TrimSpace(m.Content) != "" && !cursorValid {
-			// last block was code/tool; show a small activity dot under it
-			drawThinkingDots(g, textX, bodyStart+l.bodyH-16, a.spinTick, colAccent)
+			drawThinkingDots(g, textX, bodyStart+l.bodyH-16, a.spinTick, colIconMuted)
 		}
 	}
 	if l.stoppedH > 0 {
-		label := "已停止生成"
-		g.text(font(uiFamily(), 11.5, 0), "■ "+label, textX, yCur+4, 140, 18, colFaint, 0, false)
+		g.text(font(uiFamily(), 11.5, 0), "· 已停止生成", textX, yCur+4, 140, 18, colFaint, 0, false)
 		yCur += l.stoppedH
 	}
 }
@@ -493,7 +478,7 @@ func drawLineSpans(g *Graphics, line textLine, x, y float32, base fontSpec, norm
 		if base.bold && sp.style == styleNormal {
 			col = normalColor
 		}
-		ty := y + (lineH-f.px*1.3)/2
+		ty := y + (lineH-f.px*1.32)/2
 		if ty < y-2 {
 			ty = y - 2
 		}
@@ -543,8 +528,8 @@ func (a *App) paintBlocks(g *Graphics, blocks []mdBlock, x, y, w float32, normal
 			fb := fontForStyle(styleNormal, bodySpec)
 			for i, line := range b.lines {
 				if i == 0 {
-					ty := curY + (bodySpec.lineH-fb.px*1.3)/2
-					g.fillEllipse(x+b.indent-13, ty+fb.px*0.48, 5, 5, colAccent)
+					ty := curY + (bodySpec.lineH-fb.px*1.32)/2
+					g.fillEllipse(x+b.indent-13, ty+fb.px*0.5, 4.5, 4.5, colIconFaint)
 				}
 				drawLineSpans(g, line, x+b.indent, curY, bodySpec, normalColor, bodySpec.lineH)
 				cursorX = x + b.indent + line.width
@@ -557,7 +542,7 @@ func (a *App) paintBlocks(g *Graphics, blocks []mdBlock, x, y, w float32, normal
 			fbold := fontForStyle(styleBold, bodySpec)
 			for i, line := range b.lines {
 				if i == 0 {
-					ty := curY + (bodySpec.lineH-fb.px*1.3)/2
+					ty := curY + (bodySpec.lineH-fb.px*1.32)/2
 					g.text(fbold, b.marker, x+b.indent-38, ty, 30, bodySpec.lineH, colMuted, 2, false)
 				}
 				drawLineSpans(g, line, x+b.indent, curY, bodySpec, normalColor, bodySpec.lineH)
@@ -567,7 +552,7 @@ func (a *App) paintBlocks(g *Graphics, blocks []mdBlock, x, y, w float32, normal
 				curY += bodySpec.lineH
 			}
 		case blkQuote:
-			g.fillRound(x+1, curY+2, 3, b.height-4, 1.5, 0xFF93C5FD)
+			g.fillRound(x+1, curY+2, 2.5, b.height-4, 1.2, colBorderStrong)
 			for _, line := range b.lines {
 				drawLineSpans(g, line, x+16, curY, bodySpec, colMuted, bodySpec.lineH)
 				curY += bodySpec.lineH
@@ -596,30 +581,39 @@ func (a *App) paintBlocks(g *Graphics, blocks []mdBlock, x, y, w float32, normal
 
 func (a *App) paintCodeBlock(g *Graphics, b mdBlock, x, y, w float32) {
 	h := b.height
-	// body background
+	// Light code card in the Rune desktop style: #fcfcfc body, #fafafa header.
 	g.fillRound(x, y, w, h, 10, colCodeBg)
-	// header bar (rounded on top, square at the bottom)
-	g.fillRound(x, y, w, 34, 10, colCodeHead)
-	g.fillRect(x, y+22, w, 12, colCodeHead)
+	g.fillRound(x, y, w, 30, 10, colCodeHead)
+	g.fillRect(x, y+20, w, 10, colCodeHead)
 	lang := b.lang
 	if lang == "" {
 		lang = "code"
 	}
-	g.text(font("Consolas", 11.5, 1), strings.ToLower(lang), x+14, y+6, w-100, 18, colCodeMuted, 0, false)
-	// three window dots on the right for a familiar code-card feel
-	g.fillEllipse(x+w-38, y+11, 6, 6, 0xFF475569)
-	g.fillEllipse(x+w-26, y+11, 6, 6, 0xFF475569)
-	g.fillEllipse(x+w-14, y+11, 6, 6, 0xFF475569)
+	g.text(font("CommitMono", 11.2, 0), strings.ToLower(lang), x+14, y+6, w-80, 18, colCodeMuted, 0, false)
+	// Copy button on the right of the code header (copies the raw block).
+	copyR := rectF{x + w - 34, y + 3, 24, 24}
+	hoverCopy := a.hoverID == "copy_code" && a.hoverArg == b.raw
+	if hoverCopy {
+		g.fillRound(copyR.x, copyR.y, copyR.w, copyR.h, 6, colHover)
+	}
+	cx, cy := x+w-22, y+15
+	ccol := colIconFaint
+	if hoverCopy {
+		ccol = colInk
+	}
+	g.strokeRound(cx-5, cy-4, 8, 9, 1.5, ccol, 1.2)
+	g.strokeRound(cx-1, cy-1, 8, 9, 1.5, ccol, 1.2)
+	a.addRegion("copy_code", b.raw, copyR)
 
 	st := g.save()
-	g.clipRect(x+1, y+36, w-2, h-37)
-	f := codeFont(13.2, false)
+	g.clipRect(x+1, y+31, w-2, h-32)
+	f := codeFont(12.8, false)
 	lineH := float32(20)
-	startY := y + 36 + 8
+	startY := y + 30 + 9
 	for i, cl := range b.code {
 		ly := startY + float32(i)*lineH
 		sx := x + 14
-		ty := ly + (lineH-f.px*1.3)/2
+		ty := ly + (lineH-f.px*1.32)/2
 		for _, sp := range cl.spans {
 			g.text(f, sp.text, sx, ty, w+200, lineH, sp.color, 0, false)
 			sw, _ := g.measure(f, sp.text)
@@ -633,8 +627,7 @@ func (a *App) paintCodeBlock(g *Graphics, b mdBlock, x, y, w float32) {
 		}
 	}
 	g.restore(st)
-	// subtle inner border
-	g.strokeRound(x+0.5, y+0.5, w-1, h-1, 10, 0xFF1F2A3C, 1)
+	g.strokeRound(x+0.5, y+0.5, w-1, h-1, 10, colLine, 1)
 }
 
 func drawToolIcon(g *Graphics, name string, cx, cy float32, col uint32) {
@@ -662,201 +655,257 @@ func drawToolIcon(g *Graphics, name string, cx, cy float32, col uint32) {
 
 func (a *App) paintToolBlock(g *Graphics, call ToolCall, info toolInfo, x, y, w float32) {
 	h := info.height
-	g.fillRound(x, y, w, h, 10, 0xFFFAFBFC)
+	g.fillRound(x, y, w, h, 10, colCodeBg)
 	border := colLine
 	if info.isError {
-		border = 0xFFFECACA
+		border = 0xFFF2BBB7
 	}
 	g.strokeRound(x+0.5, y+0.5, w-1, h-1, 10, border, 1)
 	// icon square
-	g.fillRound(x+12, y+13, 24, 24, 7, colAccentSoft)
-	drawToolIcon(g, call.Name, x+24, y+25, colAccent)
-	g.text(font(uiFamily(), 12.5, 1), info.display, x+44, y+17, 90, 20, colInk, 0, false)
-	dw, _ := g.measure(font(uiFamily(), 12.5, 1), info.display)
-	g.text(font(uiFamily(), 11.5, 0), info.summary, x+44+dw+10, y+18, w-(44+dw+10)-56, 18, colMuted, 0, true)
-	// status label right
+	g.fillRound(x+12, y+10, 24, 24, 6, colLayer2)
+	iconCol := colInkSoft
+	if info.isError {
+		iconCol = colRed
+	}
+	drawToolIcon(g, call.Name, x+24, y+22, iconCol)
+	df := font(uiFamily(), 12.5, 1)
+	g.text(df, info.display, x+44, y+13, 90, 20, colInk, 0, false)
+	dw, _ := g.measure(df, info.display)
+	g.text(font("CommitMono", 11.4, 0), info.summary, x+44+dw+10, y+15, w-(44+dw+10)-80, 18, colMuted, 0, true)
+	// status on the right
 	if info.pending {
-		drawThinkingDots(g, x+w-40, y+22, a.spinTick, colAmber)
+		drawThinkingDots(g, x+w-38, y+21, a.spinTick, colYellowIcon)
 	} else if info.isError {
-		g.fillRound(x+w-56, y+15, 44, 21, 10, 0xFFFEE2E2)
-		g.text(font(uiFamily(), 10.5, 1), "失败", x+w-46, y+18, 30, 15, 0xFFB91C1C, 0, false)
+		g.fillEllipse(x+w-50, y+19, 6, 6, colRed)
+		g.text(font(uiFamily(), 11, 0), "失败", x+w-40, y+14, 32, 16, colRed, 0, false)
 	} else {
-		g.fillRound(x+w-56, y+15, 44, 21, 10, 0xFFDCFCE7)
-		g.text(font(uiFamily(), 10.5, 1), "完成", x+w-46, y+18, 30, 15, 0xFF15803D, 0, false)
+		g.fillEllipse(x+w-50, y+19, 6, 6, colGreen)
+		g.text(font(uiFamily(), 11, 0), "完成", x+w-40, y+14, 32, 16, colGreen, 0, false)
 	}
 	if len(info.lines) > 0 {
-		// divider under header
-		g.fillRect(x+12, y+41, w-24, 1, colLineSoft)
-		f := codeFont(12.4, false)
-		col := uint32(0xFF475569)
+		g.fillRect(x+12, y+40, w-24, 1, colLineSoft)
+		f := codeFont(12.2, false)
+		col := colInkSoft
 		if info.isError {
-			col = 0xFFB91C1C
+			col = colRed
 		} else if info.pending {
 			col = colMuted
 		}
 		for i, line := range info.lines {
-			ly := y + 48 + float32(i)*17
+			ly := y + 46 + float32(i)*18
 			g.text(f, line, x+14, ly, w-28, 18, col, 0, true)
 		}
 	}
 }
 
-var suggestTitles = []string{"自我介绍", "写一个示例", "探索工作区"}
+var suggestTitles = []string{"介绍一下你自己", "写一个示例", "探索工作区"}
 var suggestDescs = []string{"你好，请介绍一下你的能力", "用 Go 写一个 Hello World 并解释", "列出工作区文件并说明项目结构"}
 var suggestPrompts = []string{
-	"你好，请用中文简单介绍一下你自己，以及你能帮我做什么。",
+	"你好，请用中文简单介绍一下你自己，以及你能帮我做什么？",
 	"请用 Go 写一个 Hello World 程序，并解释每一行代码。",
 	"请使用 list_directory 工具列出当前工作区的文件，并简要说明这个项目的目录结构。",
 }
 
 func (a *App) paintWelcome(g *Graphics, chatR rectF, colX, colW float32) {
 	cx := colX + colW/2
-	baseY := chatR.y + 24
-	if chatR.h > 620 {
-		baseY = chatR.y + (chatR.h-560)/2
+	baseY := chatR.y + 30
+	if chatR.h > 560 {
+		baseY = chatR.y + (chatR.h-470)/2
 	}
-	// Logo
-	lx, ly := cx-34, baseY
-	g.fillRound(lx+3, ly+6, 68, 68, 20, withAlpha(0xFF111827, 22))
-	g.fillRound(lx, ly, 68, 68, 20, colInk)
-	g.line(lx+20, ly+22, lx+33, ly+34, colWhite, 3.4)
-	g.line(lx+33, ly+34, lx+20, ly+46, colWhite, 3.4)
-	g.line(lx+39, ly+46, lx+51, ly+46, 0xFF60A5FA, 3.6)
-
-	g.text(font("Segoe UI", 27, 1), "OpenCode for Windows 7", cx-360, baseY+88, 720, 40, colInk, 1, false)
-	g.text(font(uiFamily(), 13.5, 0), "原生桌面 AI 编程助手  ·  对话 / Markdown / 代码高亮 / 本地工具", cx-360, baseY+132, 720, 22, colMuted, 1, true)
+	if baseY < chatR.y+16 {
+		baseY = chatR.y + 16
+	}
+	// Application icon from OpenCode Desktop (icon-prod/icon.png, embedded).
+	iconSize := float32(60)
+	iconPath := embeddedIconPath()
+	if iconPath == "" || !g.image(iconPath, cx-iconSize/2, baseY, iconSize, iconSize) {
+		g.fillRound(cx-iconSize/2, baseY, iconSize, iconSize, 15, colContrast)
+		g.line(cx-10, baseY+18, cx-2, baseY+26, colSubmitText, 3)
+		g.line(cx-2, baseY+26, cx-10, baseY+34, colSubmitText, 3)
+		g.line(cx+2, baseY+38, cx+12, baseY+38, colSubmitText, 3)
+	}
+	g.text(font(uiFamily(), 26, 1), "OpenCode", cx-300, baseY+72, 600, 36, colInk, 1, false)
+	g.text(font(uiFamily(), 13, 0), "Windows 7 版 · 原生 AI 编程助手", cx-300, baseY+108, 600, 20, colMuted, 1, false)
 
 	cfg := a.cfg
 	needsSetup := cfg.APIKey == "" && strings.Contains(cfg.BaseURL, "api.openai.com")
-	nextY := baseY + 170
+	nextY := baseY + 144
 	if needsSetup {
 		bw := float32(560)
-		banner := rectF{cx - bw/2, nextY, bw, 46}
-		g.fillRound(banner.x, banner.y, banner.w, banner.h, 12, 0xFFFFFBEB)
-		g.strokeRound(banner.x+0.5, banner.y+0.5, banner.w-1, banner.h-1, 12, 0xFFFDE68A, 1)
-		g.fillEllipse(banner.x+16, banner.y+18, 9, 9, colAmber)
-		g.text(font(uiFamily(), 12.5, 0), "尚未配置模型 API，请先在设置中填写 API 地址、密钥和模型", banner.x+34, banner.y+13, banner.w-150, 20, 0xFF92400E, 0, false)
-		btn := rectF{banner.x + banner.w - 102, banner.y + 8, 90, 30}
-		g.fillRound(btn.x, btn.y, btn.w, btn.h, 8, colAmber)
-		g.text(font(uiFamily(), 12, 1), "打开设置", btn.x+12, btn.y+6, 70, 18, colWhite, 0, false)
+		banner := rectF{cx - bw/2, nextY, bw, 42}
+		g.fillRound(banner.x, banner.y, banner.w, banner.h, 10, colAmberBg)
+		g.strokeRound(banner.x+0.5, banner.y+0.5, banner.w-1, banner.h-1, 10, 0xFFF7E5B5, 1)
+		g.fillEllipse(banner.x+16, banner.y+17, 8, 8, colYellowIcon)
+		g.text(font(uiFamily(), 12.5, 0), "尚未配置模型 API，请先在设置中填写 API 地址、密钥和模型", banner.x+34, banner.y+11, banner.w-150, 20, 0xFF8E7231, 0, false)
+		btn := rectF{banner.x + banner.w - 102, banner.y + 7, 90, 28}
+		g.fillRound(btn.x, btn.y, btn.w, btn.h, 8, colSubmit)
+		g.text(font(uiFamily(), 12, 1), "打开设置", btn.x, btn.y+5, btn.w, 18, colSubmitText, 1, false)
 		a.addRegion("settings", "", btn)
-		nextY += 64
+		nextY += 58
 	}
 
-	// suggestion cards
-	cardsW := float32(840)
-	if colW-20 < cardsW {
-		cardsW = colW - 20
+	// Suggestion list, like Rune's new-session quick actions.
+	cardsW := colW
+	if cardsW > 620 {
+		cardsW = 620
 	}
-	gap := float32(14)
-	cw := (cardsW - 2*gap) / 3
 	startX := cx - cardsW/2
-	cardH := float32(98)
+	cardH := float32(52)
+	gap := float32(8)
+	icons := []string{"", "write_file", "list_directory"}
+	iconBg := []uint32{colBlueBg, colGreenBg, colAmberBg}
+	iconCol := []uint32{colBlueFg, colGreen, colAmber}
 	for i := 0; i < 3; i++ {
-		card := rectF{startX + float32(i)*(cw+gap), nextY, cw, cardH}
+		card := rectF{startX, nextY + float32(i)*(cardH+gap), cardsW, cardH}
 		hover := a.hoverID == "suggestion" && a.hoverArg == itoa(i)
-		bg := uint32(0xFFFFFFFF)
+		bg := colSurface
 		bd := colLine
 		if hover {
-			bg = 0xFFF8FAFF
-			bd = colAccent
+			bg = colLayer1
+			bd = colBorderStrong
 		}
-		g.fillRound(card.x, card.y+2, card.w, card.h, 14, withAlpha(0xFF111827, 10))
-		g.fillRound(card.x, card.y, card.w, card.h, 14, bg)
-		g.strokeRound(card.x+0.5, card.y+0.5, card.w-1, card.h-1, 14, bd, 1)
-		iconCol := []uint32{colAccent, 0xFF16A34A, 0xFFD97706}[i]
-		iconBg := []uint32{colAccentSoft, 0xFFECFDF5, 0xFFFFFBEB}[i]
-		g.fillRound(card.x+14, card.y+15, 32, 32, 9, iconBg)
-		drawToolIcon(g, []string{"", "write_file", "list_directory"}[i], card.x+30, card.y+31, iconCol)
+		g.fillRound(card.x, card.y, card.w, card.h, 12, bg)
+		g.strokeRound(card.x+0.5, card.y+0.5, card.w-1, card.h-1, 12, bd, 1)
+		g.fillRound(card.x+12, card.y+11, 30, 30, 8, iconBg[i])
 		if i == 0 {
-			// chat bubble icon for the first card
-			g.strokeRound(card.x+21, card.y+21, 16, 12, 4, iconCol, 1.6)
-			g.polygon([]float32{card.x + 24, card.y + 32, card.x + 24, card.y + 38, card.x + 31, card.y + 32}, iconCol)
+			g.strokeRound(card.x+20, card.y+19, 14, 10, 3, iconCol[i], 1.6)
+			g.polygon([]float32{card.x + 23, card.y + 28, card.x + 23, card.y + 34, card.x + 29, card.y + 28}, iconCol[i])
+		} else {
+			drawToolIcon(g, icons[i], card.x+27, card.y+26, iconCol[i])
 		}
-		g.text(font(uiFamily(), 13.5, 1), suggestTitles[i], card.x+54, card.y+15, card.w-66, 21, colInk, 0, true)
-		g.text(font(uiFamily(), 11.5, 0), suggestDescs[i], card.x+54, card.y+38, card.w-64, 36, colMuted, 0, true)
-		g.text(font(uiFamily(), 11, 0), "点击发送", card.x+16, card.y+70, 80, 16, colFaint, 0, false)
+		g.text(font(uiFamily(), 13, 1), suggestTitles[i], card.x+52, card.y+7, card.w-90, 20, colInk, 0, true)
+		g.text(font(uiFamily(), 11.5, 0), suggestDescs[i], card.x+52, card.y+26, card.w-90, 18, colMuted, 0, true)
+		// chevron
+		g.line(card.x+card.w-22, card.y+21, card.x+card.w-17, card.y+26, colIconFaint, 1.6)
+		g.line(card.x+card.w-17, card.y+26, card.x+card.w-22, card.y+31, colIconFaint, 1.6)
 		a.addRegion("suggestion", itoa(i), card)
 	}
-	// model + workspace line
-	my := nextY + cardH + 22
+
+	my := nextY + 3*(cardH+gap) + 16
 	modelLine := "当前模型  " + firstNonEmpty(cfg.Model, "未配置") + "   ·   工作区  " + compactPath(absWorkspace(cfg.Workspace), 46)
-	pillW := float32(520)
+	pillW := float32(560)
 	if colW-20 < pillW {
 		pillW = colW - 20
 	}
-	pill := rectF{cx - pillW/2, my, pillW, 32}
-	g.fillRound(pill.x, pill.y, pill.w, pill.h, 16, 0xFFF7F8FA)
-	g.fillEllipse(pill.x+16, pill.y+12, 8, 8, colGreen)
-	g.text(font(uiFamily(), 11.5, 0), modelLine, pill.x+32, pill.y+7, pill.w-46, 19, colMuted, 1, true)
+	if pillW < 120 {
+		pillW = 120
+	}
+	pill := rectF{cx - pillW/2, my, pillW, 30}
+	g.fillRound(pill.x, pill.y, pill.w, pill.h, 15, colLayer1)
+	g.strokeRound(pill.x+0.5, pill.y+0.5, pill.w-1, pill.h-1, 15, colLineSoft, 1)
+	g.fillEllipse(pill.x+14, pill.y+11, 7, 7, colGreen)
+	g.text(font(uiFamily(), 11.5, 0), modelLine, pill.x+28, pill.y+6, pill.w-42, 18, colMuted, 1, true)
 
-	hy := my + 46
-	if hy < chatR.y+chatR.h-26 {
-		g.text(font(uiFamily(), 11.5, 0), "Enter 发送   ·   Shift+Enter 换行   ·   Ctrl+N 新建对话   ·   Ctrl+, 打开设置", cx-330, hy, 660, 18, colFaint, 1, false)
+	hy := my + 42
+	if hy < chatR.y+chatR.h-22 {
+		g.text(font(uiFamily(), 11.5, 0), "Enter 发送  ·  Shift+Enter 换行  ·  Ctrl+N 新建对话  ·  Ctrl+, 打开设置", cx-320, hy, 640, 18, colFaint, 1, false)
 	}
 }
 
 func (a *App) paintComposer(g *Graphics) {
 	p := a.composerRect()
-	sw := a.sidebarW()
-	g.fillRect(sw, p.y-10, float32(a.width)-sw, float32(a.height)-p.y+10, colWhite)
-	// soft shadow + panel
-	g.fillRound(p.x, p.y+3, p.w, p.h, 18, withAlpha(0xFF111827, 14))
+	// soft shadow + white rounded card
+	g.fillRound(p.x, p.y+2, p.w, p.h, 14, 0x0D000000)
 	bd := colLine
 	if a.editFocus {
-		bd = colAccent
+		bd = colBorderStrong
 	}
-	g.fillRound(p.x, p.y, p.w, p.h, 18, colWhite)
-	g.strokeRound(p.x+0.75, p.y+0.75, p.w-1.5, p.h-1.5, 18, bd, 1.5)
-
+	g.fillRound(p.x, p.y, p.w, p.h, 14, colSurface)
+	g.strokeRound(p.x+0.5, p.y+0.5, p.w-1, p.h-1, 14, bd, 1)
 	a.addRegion("composer", "", p)
 
 	empty := strings.TrimSpace(a.editText()) == ""
-	if empty {
-		ph := "询问 OpenCode…  例如：帮我写一个 Go 程序"
-		if !a.editFocus {
-			ph = "输入你的问题，按 Enter 发送…"
-		}
-		g.text(font(uiFamily(), 14.5, 0), ph, p.x+22, p.y+19, p.w-60, 24, colFaint, 0, false)
+	if empty && !a.editFocus {
+		g.text(font(uiFamily(), 14.5, 0), composerPlaceholder, p.x+17, p.y+16, p.w-34, 24, colFaint, 0, true)
 	}
+
+	// Bottom toolbar row: + button, agent pill, model pill, hint, send/stop.
+	rowY := p.y + p.h - 12 - 30
+	plusR := rectF{p.x + 12, rowY, 26, 26}
+	if a.hoverID == "new_chat" {
+		g.fillRound(plusR.x, plusR.y, plusR.w, plusR.h, 13, colLayer2)
+	}
+	g.strokeRound(plusR.x+0.5, plusR.y+0.5, plusR.w-1, plusR.h-1, 13, colLine, 1)
+	pc := colIconMuted
+	if a.hoverID == "new_chat" {
+		pc = colInk
+	}
+	g.line(plusR.x+13-5, plusR.y+13, plusR.x+13+5, plusR.y+13, pc, 1.5)
+	g.line(plusR.x+13, plusR.y+13-5, plusR.x+13, plusR.y+13+5, pc, 1.5)
+	a.addRegion("new_chat", "", plusR)
+
+	// agent pill ("构建", from OpenCode's Build agent)
+	agentText := "构建"
+	af := font(uiFamily(), 12, 0)
+	aw, _ := g.measure(af, agentText)
+	ax := plusR.x + plusR.w + 12
+	// small spark glyph
+	spx, spy := ax+6, rowY+15
+	g.line(spx-4, spy, spx+4, spy, colIconMuted, 1.4)
+	g.line(spx, spy-4, spx, spy+4, colIconMuted, 1.4)
+	g.line(spx-3, spy-3, spx+3, spy+3, colIconMuted, 1.2)
+	g.line(spx-3, spy+3, spx+3, spy-3, colIconMuted, 1.2)
+	g.text(af, agentText, ax+17, rowY+5, aw+8, 18, colMuted, 0, false)
+
+	// model pill in the composer
+	model := firstNonEmpty(a.cfg.Model, "未配置模型")
+	mf := font(uiFamily(), 12, 0)
+	mw, _ := g.measure(mf, model)
+	mx := ax + 17 + aw + 18
+	mr := rectF{mx - 8, rowY - 2, mw + 34, 30}
+	if a.hoverID == "model" {
+		g.fillRound(mr.x, mr.y, mr.w, mr.h, 8, colLayer1)
+	}
+	g.fillEllipse(mr.x+10, rowY+11, 6, 6, colGreen)
+	g.text(mf, model, mr.x+22, rowY+6, mw+8, 18, colInkSoft, 0, true)
+	// chevron
+	g.line(mr.x+mr.w-16, rowY+12, mr.x+mr.w-12, rowY+16, colIconMuted, 1.4)
+	g.line(mr.x+mr.w-12, rowY+16, mr.x+mr.w-8, rowY+12, colIconMuted, 1.4)
+	a.addRegion("model", "", mr)
 
 	sess := a.currentSessionCopy()
 	streaming := a.isStreamingFor(sess.ID)
-	hint := "Enter 发送  ·  Shift+Enter 换行"
+	sr := a.sendRect()
+	cx, cy := sr.x+sr.w/2, sr.y+sr.h/2
+
+	hint := "Enter 发送 · Shift+Enter 换行"
 	hintCol := colFaint
 	if streaming {
-		hint = "正在生成回答…  点击右侧按钮可停止"
-		hintCol = 0xFFB45309
+		hint = "正在生成回答… 点击右侧按钮可停止"
+		hintCol = colAmber
 	} else if a.anyStreaming() && sess.ID != a.sessionStreamingID() {
 		hint = "另一个会话正在生成中，当前会话可继续输入"
 	}
-	g.text(font(uiFamily(), 11.5, 0), hint, p.x+20, p.y+81, p.w-100, 18, hintCol, 0, false)
+	hf := font(uiFamily(), 11.5, 0)
+	hw, _ := g.measure(hf, hint)
+	hintX := sr.x - 12 - hw
+	if hintX > mr.x+mr.w+12 {
+		g.text(hf, hint, hintX, rowY+7, hw+6, 18, hintCol, 0, true)
+	}
 
-	sr := a.sendRect()
-	cx, cy := sr.x+sr.w/2, sr.y+sr.h/2
 	if streaming {
-		bg := colInk
+		bg := colSubmit
 		if a.hoverID == "stop" {
-			bg = 0xFF374151
+			bg = 0xFF3A3A3A
 		}
-		g.fillRound(sr.x, sr.y, sr.w, sr.h, 20, bg)
-		g.fillRound(cx-6, cy-6, 12, 12, 2.5, colWhite)
+		g.fillRound(sr.x, sr.y, sr.w, sr.h, 8, bg)
+		g.fillRound(cx-5, cy-5, 10, 10, 2, colSubmitText)
 		a.addRegion("stop", "", sr)
 	} else {
 		enabled := !empty
-		bg := uint32(0xFFE5E7EB)
-		arrowCol := uint32(0xFF9CA3AF)
+		bg := colLayer3
+		arrowCol := colIconFaint
 		if enabled {
-			bg = colAccent
-			arrowCol = colWhite
+			bg = colSubmit
+			arrowCol = colSubmitText
 			if a.hoverID == "send" {
-				bg = 0xFF1D4ED8
+				bg = 0xFF3A3A3A
 			}
 		}
-		g.fillRound(sr.x, sr.y, sr.w, sr.h, 20, bg)
-		g.line(cx, cy+6, cx, cy-6, arrowCol, 2.3)
-		g.line(cx-5.5, cy-1, cx, cy-6.5, arrowCol, 2.3)
-		g.line(cx+5.5, cy-1, cx, cy-6.5, arrowCol, 2.3)
+		g.fillRound(sr.x, sr.y, sr.w, sr.h, 8, bg)
+		g.line(cx, cy+5, cx, cy-5, arrowCol, 2.0)
+		g.line(cx-4.5, cy-0.5, cx, cy-5, arrowCol, 2.0)
+		g.line(cx+4.5, cy-0.5, cx, cy-5, arrowCol, 2.0)
 		if enabled {
 			a.addRegion("send", "", sr)
 		}
@@ -881,8 +930,150 @@ func (a *App) paintToast(g *Graphics) {
 	if w < 120 {
 		w = 120
 	}
-	cx := a.sidebarW() + (float32(a.width)-a.sidebarW())/2
-	y := a.composerRect().y - 48
-	g.fillRound(cx-w/2, y, w, 32, 16, 0xF01F2937)
-	g.text(font(uiFamily(), 12, 0), a.toast, cx-w/2+18, y+7, w-36, 18, colWhite, 1, false)
+	cx := float32(a.width) / 2
+	y := a.composerRect().y - 46
+	g.fillRound(cx-w/2, y, w, 32, 16, colContrast)
+	g.text(font(uiFamily(), 12, 0), a.toast, cx-w/2+18, y+7, w-36, 18, colSubmitText, 1, false)
 }
+
+// --- Rune-style popover panels (sessions list / workspace info) ---------------
+
+func (a *App) paintPanels(g *Graphics) {
+	switch a.panelOpen {
+	case "sessions":
+		a.paintSessionsPanel(g)
+	case "workspace":
+		a.paintWorkspacePanel(g)
+	}
+}
+
+func (a *App) paintSessionsPanel(g *Graphics) {
+	tabs := a.tabEntries()
+	ph := float32(64 + len(tabs)*44 + 46)
+	if ph > float32(a.height)-72 {
+		ph = float32(a.height) - 72
+	}
+	if ph < 160 {
+		ph = 160
+	}
+	p := rectF{12, 48, 300, ph}
+	g.fillRound(p.x, p.y+2, p.w, p.h, 12, 0x1A000000)
+	g.fillRound(p.x, p.y, p.w, p.h, 12, colSurface)
+	g.strokeRound(p.x+0.5, p.y+0.5, p.w-1, p.h-1, 12, colLine, 1)
+	a.addRegion("panel_bg", "", p)
+	g.text(font(uiFamily(), 12, 1), "会话", p.x+16, p.y+12, 100, 18, colMuted, 0, false)
+	g.text(font(uiFamily(), 11, 0), itoa(len(tabs))+" 个", p.x+p.w-56, p.y+13, 40, 16, colFaint, 2, false)
+	listTop := p.y + 40
+	maxRows := int((p.h - 40 - 46) / 44)
+	for i, t := range tabs {
+		if i >= maxRows {
+			break
+		}
+		row := rectF{p.x + 8, listTop + float32(i)*44, p.w - 16, 40}
+		hover := a.hoverID == "session" && a.hoverArg == t.ID
+		if hover || t.Active {
+			bg := colLayer1
+			if t.Active {
+				bg = colLayer2
+			}
+			g.fillRound(row.x, row.y, row.w, row.h, 8, bg)
+		}
+		drawBadge(g, row.x+8, row.y+10, 20, 5, sessionBadgeLetter(t.Title), 11, colContrast, colSubmitText)
+		tf := font(uiFamily(), 13, 0)
+		if t.Active {
+			tf = font(uiFamily(), 13, 1)
+		}
+		g.text(tf, t.Title, row.x+36, row.y+4, row.w-44, 19, colInk, 0, true)
+		sub := formatSessionStamp(t.Updated)
+		if t.Running {
+			sub = "生成中… · " + sub
+		}
+		g.text(font(uiFamily(), 11, 0), sub, row.x+36, row.y+21, row.w-44, 16, colFaint, 0, true)
+		a.addRegion("session", t.ID, row)
+	}
+	// footer: new chat
+	g.fillRect(p.x+1, p.y+p.h-42, p.w-2, 1, colLineSoft)
+	newRow := rectF{p.x + 8, p.y + p.h - 38, p.w - 16, 32}
+	if a.hoverID == "new_chat" {
+		g.fillRound(newRow.x, newRow.y, newRow.w, newRow.h, 8, colLayer1)
+	}
+	g.line(newRow.x+16, newRow.y+16, newRow.x+28, newRow.y+16, colInkSoft, 1.6)
+	g.line(newRow.x+22, newRow.y+10, newRow.x+22, newRow.y+22, colInkSoft, 1.6)
+	g.text(font(uiFamily(), 12.5, 0), "新建对话", newRow.x+38, newRow.y+7, 160, 18, colInk, 0, false)
+	g.text(font(uiFamily(), 10.5, 0), "Ctrl+N", newRow.x+newRow.w-62, newRow.y+8, 52, 16, colFaint, 2, false)
+	a.addRegion("new_chat", "", newRow)
+}
+
+func (a *App) paintWorkspacePanel(g *Graphics) {
+	p := rectF{float32(a.width) - 332, 48, 320, 400}
+	if p.h > float32(a.height)-72 {
+		p.h = float32(a.height) - 72
+	}
+	g.fillRound(p.x, p.y+2, p.w, p.h, 12, 0x1A000000)
+	g.fillRound(p.x, p.y, p.w, p.h, 12, colSurface)
+	g.strokeRound(p.x+0.5, p.y+0.5, p.w-1, p.h-1, 12, colLine, 1)
+	a.addRegion("panel_bg", "", p)
+	g.text(font(uiFamily(), 12, 1), "工作区", p.x+16, p.y+12, 100, 18, colMuted, 0, false)
+	ws := absWorkspace(a.cfg.Workspace)
+	g.text(font("CommitMono", 11.2, 0), compactPath(ws, 44), p.x+16, p.y+34, p.w-32, 16, colInkSoft, 0, true)
+	g.fillRect(p.x+14, p.y+58, p.w-28, 1, colLineSoft)
+	// model + session stats
+	y := p.y + 68
+	sess := a.currentSessionCopy()
+	stat := "模型  " + firstNonEmpty(a.cfg.Model, "未配置")
+	g.text(font(uiFamily(), 12, 0), stat, p.x+16, y, p.w-32, 18, colInkSoft, 0, true)
+	y += 20
+	g.text(font(uiFamily(), 11.5, 0), "当前会话  "+itoa(len(sess.Messages))+" 条消息", p.x+16, y, p.w-32, 17, colMuted, 0, true)
+	y += 26
+	g.text(font(uiFamily(), 11, 1), "内置工具", p.x+16, y, 100, 16, colFaint, 0, false)
+	y += 20
+	tools := [][2]string{
+		{"list_directory", "查看目录"},
+		{"read_file", "读取文件"},
+		{"write_file", "写入文件"},
+		{"run_command", "执行命令"},
+	}
+	for _, t := range tools {
+		g.fillRound(p.x+16, y+2, 18, 18, 5, colLayer2)
+		drawToolIcon(g, t[0], p.x+25, y+11, colInkSoft)
+		g.text(font("CommitMono", 11.4, 0), t[0], p.x+42, y+2, 130, 18, colInkSoft, 0, false)
+		g.text(font(uiFamily(), 11, 0), t[1], p.x+180, y+2, 100, 18, colFaint, 0, false)
+		y += 24
+	}
+	y += 4
+	g.text(font(uiFamily(), 11, 1), "工作区文件", p.x+16, y, 100, 16, colFaint, 0, false)
+	y += 20
+	entries, err := os.ReadDir(ws)
+	if err == nil {
+		sort.SliceStable(entries, func(i, j int) bool {
+			if entries[i].IsDir() != entries[j].IsDir() {
+				return entries[i].IsDir()
+			}
+			return strings.ToLower(entries[i].Name()) < strings.ToLower(entries[j].Name())
+		})
+		shown := 0
+		for _, e := range entries {
+			if shown >= 8 || y+18 > p.y+p.h-10 {
+				break
+			}
+			name := e.Name()
+			if e.IsDir() {
+				g.fillRound(p.x+17, y+3, 11, 8, 1.5, colIconFaint)
+				g.fillRound(p.x+17, y+7, 11, 5, 1, colIconFaint)
+			} else {
+				g.strokeRound(p.x+19, y+1, 8, 12, 1.5, colIconFaint, 1.2)
+			}
+			col := colInkSoft
+			if e.IsDir() {
+				col = colInk
+			}
+			g.text(font("CommitMono", 11.2, 0), name, p.x+38, y, p.w-54, 17, col, 0, true)
+			y += 19
+			shown++
+		}
+	} else {
+		g.text(font(uiFamily(), 11.5, 0), "无法读取目录", p.x+16, y, p.w-32, 17, colFaint, 0, false)
+	}
+}
+
+var _ = filepath.Join

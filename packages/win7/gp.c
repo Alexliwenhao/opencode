@@ -19,6 +19,16 @@ typedef struct GPFont {
 
 static ULONG_PTR g_token = 0;
 static int g_started = 0;
+
+// Process-private fonts loaded from files embedded in the executable
+// (Inter / OpenMono taken from OpenCode's native desktop assets).
+typedef struct GpRegFamily {
+  WCHAR name[LF_FACESIZE];
+  GpFontFamily *family;
+} GpRegFamily;
+static GpRegFamily g_reg_families[16];
+static int g_reg_count = 0;
+static GpFontCollection *g_private_collection = NULL;
 static GpStringFormat *g_fmt_near = NULL;
 static GpStringFormat *g_fmt_center = NULL;
 static GpStringFormat *g_fmt_far = NULL;
@@ -214,10 +224,73 @@ void gp_clip_rect(void *g, float x, float y, float w, float h) {
   GdipSetClipRect((GpGraphics *)g, x, y, w, h, CombineModeIntersect);
 }
 
+int gp_register_font_file(const wchar_t *path, wchar_t *names, int name_cap) {
+  if (name_cap > 0) names[0] = 0;
+  if (!g_private_collection) {
+    if (GdipNewPrivateFontCollection(&g_private_collection) != Ok || !g_private_collection) {
+      g_private_collection = NULL;
+      return 0;
+    }
+  }
+  if (GdipPrivateAddFontFile(g_private_collection, path) != Ok) return 0;
+  INT count = 0;
+  GdipGetFontCollectionFamilyCount(g_private_collection, &count);
+  GpFontFamily *fams[32];
+  int added = 0;
+  if (count > 0) {
+    if (count > 32) count = 32;
+    INT found = 0;
+    if (GdipGetFontCollectionFamilyList(g_private_collection, count, fams, &found) == Ok) {
+      for (INT i = 0; i < found && g_reg_count < 16; i++) {
+        GpRegFamily *rf = &g_reg_families[g_reg_count];
+        GdipGetFamilyName(fams[i], rf->name, 0);
+        rf->family = fams[i];
+        g_reg_count++;
+        added++;
+        if (names && name_cap > 0) {
+          int cur = (int)wcslen(names);
+          int n = (int)wcslen(rf->name);
+          if (cur > 0 && cur + 1 < name_cap) { names[cur++] = L','; names[cur] = 0; }
+          if (cur + n < name_cap) { memcpy(names + cur, rf->name, (n + 1) * sizeof(WCHAR)); }
+        }
+      }
+    }
+  }
+  return added;
+}
+
 void *gp_font_create(const wchar_t *name, float px, int style) {
   GpFontFamily *fam = NULL;
   GpFont *font = NULL;
-  GpStatus st = GdipCreateFontFamilyFromName(name, NULL, &fam);
+  GpStatus st = GenericError;
+  for (int i = 0; i < g_reg_count; i++) {
+    if (_wcsicmp(g_reg_families[i].name, name) == 0) {
+      fam = g_reg_families[i].family;
+      st = Ok;
+      break;
+    }
+  }
+  if (st == Ok && fam) {
+    if (GdipCreateFont(fam, px, style, UnitPixel, &font) != Ok || !font) {
+      // Variable/single-weight fonts may not expose a Bold face: fall back to
+      // the regular face; Windows will render it upright.
+      if (GdipCreateFont(fam, px, FontStyleRegular, UnitPixel, &font) != Ok || !font) {
+        fam = NULL;
+      }
+    }
+    if (fam && font) {
+      GPFont *f = (GPFont *)calloc(1, sizeof(GPFont));
+      if (!f) { GdipDeleteFont(font); return NULL; }
+      f->font = font;
+      f->family = NULL; // owned by the private collection
+      f->px = px;
+      f->pad_x = px / 6.0f;
+      f->pad_y = px / 6.0f;
+      return f;
+    }
+  }
+  fam = NULL;
+  st = GdipCreateFontFamilyFromName(name, NULL, &fam);
   if (st != Ok || !fam) {
     st = GdipCreateFontFamilyFromName(L"Segoe UI", NULL, &fam);
     if (st != Ok || !fam) {
@@ -294,4 +367,16 @@ void gp_text_draw(void *g, void *font_handle, const wchar_t *s, int len, float x
   RectF layout = {x - font->pad_x, y - font->pad_y, w + font->pad_x * 2, h + font->pad_y * 2};
   GdipDrawString((GpGraphics *)g, s, len, font->font, &layout, fmt, b);
   GdipDeleteBrush(b);
+}
+
+int gp_image_draw(void *g, const wchar_t *path, float x, float y, float w, float h) {
+  if (!g || !path) return 0;
+  GpImage *img = NULL;
+  if (GdipLoadImageFromFile(path, &img) != Ok || !img) return 0;
+  GpGraphics *gr = (GpGraphics *)g;
+  GdipSetInterpolationMode(gr, InterpolationModeHighQualityBicubic);
+  GdipSetPixelOffsetMode(gr, PixelOffsetModeHighQuality);
+  GdipDrawImageRect(gr, img, x, y, w, h);
+  GdipDisposeImage(img);
+  return 1;
 }

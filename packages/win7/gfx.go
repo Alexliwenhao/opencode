@@ -13,35 +13,80 @@ import "C"
 import (
 	"image"
 	"image/color"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"unsafe"
 )
 
-// Color helpers use 0xAARRGGBB, matching GDI+ ARGB values.
-const (
+// Color helpers use 0xAARRGGBB, matching GDI+ ARGB values. The semantic colors
+// below are resolved at init from OpenCode's native desktop theme (oc-2 light),
+// generated into desktop_theme_gen.go from packages/desktop assets.
+func dtheme(name string) uint32 {
+	if c, ok := desktopThemeLight[name]; ok {
+		return c
+	}
+	return 0xFF000000
+}
+
+var (
 	colWhite       uint32 = 0xFFFFFFFF
-	colInk         uint32 = 0xFF111827
-	colInkSoft     uint32 = 0xFF374151
-	colMuted       uint32 = 0xFF6B7280
-	colFaint       uint32 = 0xFF9CA3AF
-	colLine        uint32 = 0xFFE5E7EB
-	colLineSoft    uint32 = 0xFFF0F1F3
-	colPanel       uint32 = 0xFFF7F8FA
-	colSidebar     uint32 = 0xFF17191D
-	colSidebarCard uint32 = 0xFF22252B
-	colSidebarText uint32 = 0xFFEDEFF3
-	colSidebarMute uint32 = 0xFF8F96A3
-	colAccent      uint32 = 0xFF2563EB
-	colAccentSoft  uint32 = 0xFFEFF5FF
-	colGreen       uint32 = 0xFF16A34A
-	colRed         uint32 = 0xFFDC2626
-	colAmber       uint32 = 0xFFD97706
-	colCodeBg      uint32 = 0xFF0F172A
-	colCodeHead    uint32 = 0xFF1E293B
-	colCodeText    uint32 = 0xFFE2E8F0
-	colCodeMuted   uint32 = 0xFF94A3B8
-	colReasonBg    uint32 = 0xFFF6F7F9
+	colInk                = dtheme("text-strong")
+	colInkSoft            = dtheme("icon-icon-base")
+	colMuted              = dtheme("text-text-muted")
+	colFaint              = dtheme("text-weak")
+	colLine        uint32 = 0xFFE5E5E5 // border-border-base over white
+	colLineSoft    uint32 = 0xFFEBEBEB // border-border-muted over white
+	colPanel              = dtheme("background-bg-deep")
+	colSidebar            = dtheme("background-bg-deep")
+	colSidebarCard        = dtheme("background-bg-layer-02")
+	colSidebarText        = dtheme("text-strong")
+	colSidebarMute        = dtheme("text-weak")
+	colAccent             = dtheme("background-bg-accent")
+	colAccentSoft         = dtheme("blue-100")
+	colGreen              = dtheme("state-fg-success")
+	colGreenBg            = dtheme("state-bg-success")
+	colRed                = dtheme("state-fg-danger")
+	colRedBg              = dtheme("state-bg-danger")
+	colAmber              = dtheme("state-fg-warning")
+	colAmberBg            = dtheme("state-bg-warning")
+	colCodeBg             = dtheme("background-stronger")
+	colCodeHead           = dtheme("background-bg-layer-01")
+	colCodeText           = dtheme("text-strong")
+	colCodeMuted          = dtheme("text-weak")
+	colReasonBg           = dtheme("background-bg-layer-01")
+
+	// Rune desktop surface / chrome tokens.
+	colBgBase              = dtheme("background-bg-base")
+	colBgDeep              = dtheme("background-bg-deep")
+	colSurface             = dtheme("surface-raised-stronger-non-alpha")
+	colLayer1              = dtheme("background-bg-layer-01")
+	colLayer2              = dtheme("background-bg-layer-02")
+	colLayer3              = dtheme("background-bg-layer-03")
+	colHover               = dtheme("surface-raised-base-hover")
+	colContrast            = dtheme("background-bg-contrast")
+	colSubmit              = dtheme("background-bg-icon-button-contrast")
+	colSubmitText          = dtheme("text-text-inverse")
+	colFocus               = dtheme("border-border-focus")
+	colBorderStrong uint32 = 0xFFCCCCCC // border-border-strong over white
+	colIconMuted           = dtheme("icon-icon-muted")
+	colIconFaint           = dtheme("icon-icon-faint")
+	colBlueBg              = dtheme("state-bg-info")
+	colBlueFg              = dtheme("state-fg-info")
+	colYellowIcon          = dtheme("icon-warning-base")
+
+	// Syntax highlighting tokens of the oc-2 theme.
+	synComment  = dtheme("syntax-comment")
+	synString   = dtheme("syntax-string")
+	synKeyword  = dtheme("syntax-keyword")
+	synProperty = dtheme("syntax-property")
+	synType     = dtheme("syntax-type")
+	synConstant = dtheme("syntax-constant")
+	synPunctu   = dtheme("syntax-punctuation")
+	synVariable = dtheme("syntax-variable")
+	synInfo     = dtheme("syntax-info")
 )
 
 func argb(r, g, b, a uint8) uint32 {
@@ -72,7 +117,50 @@ var gpOnce sync.Once
 func gfxStart() {
 	gpOnce.Do(func() {
 		C.gp_startup()
+		registerDesktopFonts()
 	})
+}
+
+// registerDesktopFonts loads the fonts embedded from OpenCode's native desktop
+// app (Inter for UI text, OpenMono for code) into GDI+'s private collection.
+func registerDesktopFonts() {
+	var report strings.Builder
+	for _, f := range []struct {
+		name string
+		data []byte
+	}{
+		{"InterVariable.ttf", embeddedInter},
+		{"CommitMono-400-Regular.otf", embeddedCommitMono},
+		{"CommitMono-700-Regular.otf", embeddedCommitMonoBold},
+	} {
+		path := writeEmbeddedAsset(f.name, f.data)
+		if path == "" {
+			report.WriteString(f.name + ": extract failed\n")
+			continue
+		}
+		p, err := syscall.UTF16PtrFromString(path)
+		if err != nil {
+			continue
+		}
+		var names [512]C.wchar_t
+		added := C.gp_register_font_file((*C.wchar_t)(unsafe.Pointer(p)), &names[0], 512)
+		report.WriteString(f.name + ": " + itoa(int(added)) + " families " + utf16ToString(names[:]) + "\n")
+	}
+	if os.Getenv("OPENCODE_WIN7_DEBUG_FONTS") != "" {
+		_ = os.WriteFile(filepath.Join(os.TempDir(), "opencode-win7-fonts.txt"), []byte(report.String()), 0o644)
+	}
+}
+
+func utf16ToString(buf []C.wchar_t) string {
+	n := 0
+	for n < len(buf) && buf[n] != 0 {
+		n++
+	}
+	out := make([]rune, 0, n)
+	for i := 0; i < n; i++ {
+		out = append(out, rune(buf[i]))
+	}
+	return string(out)
 }
 
 // Font is a cached GDI+ font. Fonts live for the lifetime of the process.
@@ -129,7 +217,7 @@ func (g *Graphics) free() {
 	}
 }
 
-func (g *Graphics) clear(c uint32)                 { C.gp_gfx_clear(g.ptr, C.uint32_t(c)) }
+func (g *Graphics) clear(c uint32) { C.gp_gfx_clear(g.ptr, C.uint32_t(c)) }
 func (g *Graphics) fillRect(x, y, w, h float32, c uint32) {
 	C.gp_fill_rect(g.ptr, C.float(x), C.float(y), C.float(w), C.float(h), C.uint32_t(c))
 }
@@ -166,6 +254,18 @@ func (g *Graphics) restore(s unsafe.Pointer) {
 }
 func (g *Graphics) clipRect(x, y, w, h float32) {
 	C.gp_clip_rect(g.ptr, C.float(x), C.float(y), C.float(w), C.float(h))
+}
+
+// image draws a PNG/ICO file (GDI+ built-in codec) into the given rectangle.
+func (g *Graphics) image(path string, x, y, w, h float32) bool {
+	if path == "" {
+		return false
+	}
+	p, err := syscall.UTF16PtrFromString(path)
+	if err != nil {
+		return false
+	}
+	return C.gp_image_draw(g.ptr, (*C.wchar_t)(unsafe.Pointer(p)), C.float(x), C.float(y), C.float(w), C.float(h)) != 0
 }
 
 func (g *Graphics) measure(f *Font, s string) (w, h float32) {
@@ -308,4 +408,3 @@ func (d *DIB) image() *image.RGBA {
 	}
 	return img
 }
-

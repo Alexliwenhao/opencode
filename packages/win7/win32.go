@@ -25,11 +25,11 @@ const (
 	wsExClientEdge     = 0x00000200
 	wsExComposited     = 0x02000000
 
-	esMultiline    = 0x00000004
-	esAutoVScroll  = 0x00000040
-	esWantReturn   = 0x00001000
-	esNoHideSel    = 0x00000100
-	esPassword     = 0x00000020
+	esMultiline   = 0x00000004
+	esAutoVScroll = 0x00000040
+	esWantReturn  = 0x00001000
+	esNoHideSel   = 0x00000100
+	esPassword    = 0x00000020
 
 	wmDestroy       = 0x0002
 	wmMove          = 0x0003
@@ -60,13 +60,13 @@ const (
 	wmMouseLeave    = 0x02A3
 	wmUser          = 0x0400
 
-	vkReturn = 0x0D
-	vkEscape = 0x1B
-	vkShift  = 0x10
+	vkReturn  = 0x0D
+	vkEscape  = 0x1B
+	vkShift   = 0x10
 	vkControl = 0x11
-	vkMenu   = 0x12
-	vkTab    = 0x09
-	vkBack   = 0x08
+	vkMenu    = 0x12
+	vkTab     = 0x09
+	vkBack    = 0x08
 
 	swShowMaximized = 3
 	swShowNormal    = 1
@@ -328,4 +328,32 @@ func getWindowLongPtr(hwnd uintptr, index int) uintptr {
 func callWindowProc(proc, hwnd, msg, wparam, lparam uintptr) uintptr {
 	r, _, _ := procCallWindowProc.Call(proc, hwnd, msg, wparam, lparam)
 	return r
+}
+
+// setClipboard copies s to the Windows clipboard as CF_UNICODETEXT.
+func setClipboard(s string) bool {
+	u, err := syscall.UTF16FromString(s)
+	if err != nil {
+		return false
+	}
+	if r, _, _ := user32.NewProc("OpenClipboard").Call(0); r == 0 {
+		return false
+	}
+	defer user32.NewProc("CloseClipboard").Call()
+	user32.NewProc("EmptyClipboard").Call()
+	h, _, _ := kernel32.NewProc("GlobalAlloc").Call(0x0002, uintptr(len(u)*2))
+	if h == 0 {
+		return false
+	}
+	ptr, _, _ := kernel32.NewProc("GlobalLock").Call(h)
+	if ptr == 0 {
+		return false
+	}
+	dst := unsafe.Slice((*uint16)(unsafe.Pointer(ptr)), len(u))
+	copy(dst, u)
+	kernel32.NewProc("GlobalUnlock").Call(h)
+	if r, _, _ := user32.NewProc("SetClipboardData").Call(0x000D, h); r == 0 {
+		return false
+	}
+	return true
 }

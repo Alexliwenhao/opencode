@@ -7,6 +7,13 @@ import (
 	"time"
 )
 
+// showToast announces a short Rune-style toast at the bottom of the session card.
+func (a *App) showToast(msg string) {
+	a.toast = msg
+	a.toastUntil = time.Now().Add(1800 * time.Millisecond)
+	invalidate(a.hwnd)
+}
+
 // editText returns the current composer text, falling back to the snapshot
 // field when the app is rendered off-screen.
 func (a *App) editText() string {
@@ -129,7 +136,8 @@ func (a *App) onMouseMove(x, y int) {
 		switch r.id {
 		case "composer":
 			setCursorHandle(loadCursor(idcIBeam))
-		case "new_chat", "session", "delete_session", "settings", "model", "suggestion", "send", "stop", "reasoning":
+		case "new_chat", "session", "delete_session", "settings", "model", "suggestion", "send", "stop", "reasoning",
+			"toggle_sessions", "toggle_panel", "quick_open", "copy_code":
 			setCursorHandle(loadCursor(idcHand))
 		default:
 			setCursorHandle(loadCursor(idcArrow))
@@ -145,7 +153,7 @@ func (a *App) scrollbarHit(x, y int) (onTrack bool, onThumb bool) {
 		return false, false
 	}
 	chatR := a.chatRect()
-	track := rectF{chatR.x + chatR.w - 16, chatR.y + 10, 14, chatR.h - 20}
+	track := rectF{chatR.x + chatR.w - 20, chatR.y + 10, 14, chatR.h - 20}
 	if !track.contains(x, y) {
 		return false, false
 	}
@@ -193,16 +201,47 @@ func (a *App) onMouseDown(x, y int) {
 	}
 	r, ok := a.hitTest(x, y)
 	if !ok {
+		if a.panelOpen != "" {
+			a.panelOpen = ""
+			invalidate(a.hwnd)
+		}
 		setFocus(a.hwnd)
 		return
+	}
+	// Any click outside an open popover dismisses it (Rune-style overlay panels).
+	if a.panelOpen != "" {
+		inside := r.id == "panel_bg" || r.id == "session" || r.id == "delete_session" || r.id == "new_chat"
+		toggle := r.id == "toggle_sessions" || r.id == "toggle_panel" || r.id == "quick_open"
+		if !inside && !toggle {
+			a.panelOpen = ""
+			invalidate(a.hwnd)
+		}
 	}
 	switch r.id {
 	case "composer":
 		a.focusEdit()
+	case "toggle_sessions", "quick_open":
+		if a.panelOpen == "sessions" {
+			a.panelOpen = ""
+		} else {
+			a.panelOpen = "sessions"
+		}
+		invalidate(a.hwnd)
+	case "toggle_panel":
+		if a.panelOpen == "workspace" {
+			a.panelOpen = ""
+		} else {
+			a.panelOpen = "workspace"
+		}
+		invalidate(a.hwnd)
+	case "panel_bg":
+		// click on popover background: keep it open
 	case "new_chat":
+		a.panelOpen = ""
 		a.newSession()
 		a.focusEdit()
 	case "session":
+		a.panelOpen = ""
 		a.selectSession(r.arg)
 	case "delete_session":
 		a.deleteSession(r.arg)
@@ -213,6 +252,7 @@ func (a *App) onMouseDown(x, y int) {
 	case "stop":
 		a.stopStream()
 	case "suggestion":
+		a.panelOpen = ""
 		idx := 0
 		for i := range suggestPrompts {
 			if itoa(i) == r.arg {
@@ -223,6 +263,12 @@ func (a *App) onMouseDown(x, y int) {
 	case "reasoning":
 		a.reasoningOpen[r.arg] = !a.reasoningOpen[r.arg]
 		invalidate(a.hwnd)
+	case "copy_code":
+		if setClipboard(r.arg) {
+			a.showToast("已复制代码")
+		} else {
+			a.showToast("复制失败")
+		}
 	default:
 		setFocus(a.hwnd)
 	}
@@ -295,6 +341,11 @@ func (a *App) onKey(vk int) {
 		return
 	}
 	if vk == vkEscape {
+		if a.panelOpen != "" {
+			a.panelOpen = ""
+			invalidate(a.hwnd)
+			return
+		}
 		if a.anyStreaming() {
 			a.stopStream()
 		}

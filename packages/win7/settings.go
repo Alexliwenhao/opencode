@@ -12,11 +12,11 @@ import (
 )
 
 type fieldSpec struct {
-	label    string
-	hint     string
-	value    string
+	label     string
+	hint      string
+	value     string
 	multiline bool
-	password bool
+	password  bool
 }
 
 type SettingsWindow struct {
@@ -45,7 +45,7 @@ func (a *App) openSettings() {
 	d := &SettingsWindow{parent: a.hwnd, app: a, width: 680, height: 700}
 	dialogRef = d
 	registerClass("OpenCodeWin7Settings", settingsWndProcPtr, loadCursor(idcArrow))
-	style := uintptr(wsOverlappedWindow &^ 0x00030000) // no min/max boxes: WS_CAPTION|WS_SYSMENU|WS_VISIBLE...
+	style := uintptr(wsOverlappedWindow &^ 0x00030000)        // no min/max boxes: WS_CAPTION|WS_SYSMENU|WS_VISIBLE...
 	style = 0x00C00000 | 0x00080000 | 0x00040000 | 0x10000000 // WS_CAPTION|WS_SYSMENU|WS_THICKFRAME|WS_VISIBLE? simpler below
 	style = wsOverlappedWindow
 	px, py := clientToScreen(a.hwnd, 0, 0)
@@ -112,12 +112,12 @@ func (d *SettingsWindow) fields() []fieldSpec {
 
 func (d *SettingsWindow) createEdits() {
 	specs := d.fields()
-	top := float32(64)
+	top := float32(76)
 	for i, sp := range specs {
 		if i == 5 {
 			// system prompt multiline
 			eh := float32(86)
-			h := createWindow("EDIT", "", uintptr(wsChild|wsVisible|wsVScroll|esMultiline|esAutoVScroll|esWantReturn|esNoHideSel), wsExClientEdge, d.hwnd, 32, int32(top), int32(d.width-64), int32(eh), uintptr(200+i))
+			h := createWindow("EDIT", "", uintptr(wsChild|wsVisible|wsVScroll|esMultiline|esAutoVScroll|esWantReturn|esNoHideSel), 0, d.hwnd, 32, int32(top), int32(d.width-64), int32(eh), uintptr(200+i))
 			d.edits = append(d.edits, h)
 			sendMessage(h, wmSetFont, createUIFont(), 1)
 			setWindowText(h, sp.value)
@@ -125,7 +125,7 @@ func (d *SettingsWindow) createEdits() {
 			top += 28 + eh + 18
 			continue
 		}
-		h := createWindow("EDIT", "", uintptr(wsChild|wsVisible|wsTabStop|esAutoVScroll|esNoHideSel), wsExClientEdge, d.hwnd, 32, int32(top), int32(d.width-64), 28, uintptr(200+i))
+		h := createWindow("EDIT", "", uintptr(wsChild|wsVisible|wsTabStop|esAutoVScroll|esNoHideSel), 0, d.hwnd, 32, int32(top), int32(d.width-64), 28, uintptr(200+i))
 		if sp.password {
 			// keep keys visible but read-only-ish is less convenient; left as normal text on purpose
 		}
@@ -149,39 +149,42 @@ func (d *SettingsWindow) paint(hdc uintptr) {
 	}
 	defer g.free()
 	w, h := float32(d.width), float32(d.height)
-	g.clear(colWhite)
-	// header
-	g.fillRect(0, 0, w, 58, 0xFFF9FAFB)
-	g.fillRect(0, 57, w, 1, colLine)
-	g.text(font(uiFamily(), 17, 1), "设置", 28, 15, 100, 26, colInk, 0, false)
-	g.text(font(uiFamily(), 11.5, 0), "配置模型、网络与工作区  ·  所有配置保存在本机", 86, 21, w-120, 18, colMuted, 0, false)
+	g.clear(colSurface)
+	// header (Rune-style flat light settings sheet)
+	g.fillRect(0, 57, w, 1, colLineSoft)
+	g.text(font(uiFamily(), 19, 1), "设置", 32, 16, 100, 28, colInk, 0, false)
+	g.text(font(uiFamily(), 12, 0), "配置模型、网络与工作区  ·  所有配置保存在本机  ·  Ctrl+, 打开", 96, 23, w-130, 18, colMuted, 0, false)
 
 	specs := d.fields()
-	// Rebuild field label regions so hit testing works for every field.
-	top := float32(64)
+	// Input outlines (EDIT children are white like the sheet) + labels/hints.
+	top := float32(76)
 	for i, sp := range specs {
-		g.text(font(uiFamily(), 12, 1), sp.label, 32, top-22, w-64, 18, colInkSoft, 0, false)
+		g.text(font(uiFamily(), 12, 1), sp.label, 32, top-23, w-64, 18, colInk, 0, false)
+		eh := float32(28)
+		if i == 5 {
+			eh = 86
+		} else if sp.hint != "" {
+			g.text(font(uiFamily(), 11, 0), sp.hint, 33, top+31, w-66, 15, colFaint, 0, true)
+		}
+		g.strokeRound(31.5, top-0.5, w-63, eh+1, 6, colLine, 1)
 		if i == 5 {
 			top += 28 + 86 + 18
 		} else {
-			if sp.hint != "" {
-				g.text(font(uiFamily(), 10.5, 0), sp.hint, 34, top+32, w-68, 15, colFaint, 0, true)
-			}
 			top += 28 + 26 + 16
 		}
 	}
-	_ = top
 	// footer buttons
 	btnY := h - 54
 	// status text above buttons
 	if d.testing {
 		g.text(font(uiFamily(), 11.5, 0), "正在测试连接…", 32, btnY-28, 260, 18, colAmber, 0, false)
 	} else if d.status != "" {
-		col := uint32(0xFF15803D)
+		col := colGreen
 		if !d.statusOK {
-			col = 0xFFB91C1C
+			col = colRed
 		}
-		g.text(font(uiFamily(), 11.5, 0), d.status, 32, btnY-28, w-300, 18, col, 0, true)
+		g.fillEllipse(32, btnY-21, 7, 7, col)
+		g.text(font(uiFamily(), 11.5, 0), d.status, 46, btnY-28, w-360, 18, col, 0, true)
 	} else {
 		g.text(font(uiFamily(), 11.5, 0), "提示：Ctrl+, 可随时打开此窗口", 32, btnY-28, 300, 18, colFaint, 0, false)
 	}
@@ -192,25 +195,25 @@ func (d *SettingsWindow) paint(hdc uintptr) {
 		danger    bool
 	}{
 		{"test", "测试连接", 32, false, false},
-		{"cancel", "取消", w - 108 - 10 - 96, false, false},
+		{"cancel", "取消", w - 32 - 108 - 10 - 108, false, false},
 		{"save", "保存设置", w - 32 - 108, true, false},
 	}
 	for _, b := range buttons {
 		r := rectF{b.x, btnY, 108, 36}
-		bg := uint32(colPanel)
-		col := colInkSoft
+		bg := colSurface
+		col := colInk
 		if b.primary {
-			bg = colAccent
-			col = colWhite
+			bg = colSubmit
+			col = colSubmitText
 			if d.hoverID == b.id {
-				bg = 0xFF1D4ED8
+				bg = 0xFF3A3A3A
 			}
 		} else if d.hoverID == b.id {
-			bg = 0xFFE8EAEE
+			bg = colLayer1
 		}
-		g.fillRound(r.x, r.y, r.w, r.h, 9, bg)
+		g.fillRound(r.x, r.y, r.w, r.h, 8, bg)
 		if !b.primary {
-			g.strokeRound(r.x+0.5, r.y+0.5, r.w-1, r.h-1, 9, colLine, 1)
+			g.strokeRound(r.x+0.5, r.y+0.5, r.w-1, r.h-1, 8, colLine, 1)
 		}
 		g.text(font(uiFamily(), 12.5, 1), b.label, r.x, r.y+8, r.w, 20, col, 1, false)
 		d.regions = append(d.regions, hitRegion{id: b.id, rect: r})

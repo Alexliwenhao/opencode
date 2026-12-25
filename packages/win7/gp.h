@@ -31,12 +31,17 @@ void *gp_clip_save(void *g);
 void gp_clip_restore(void *g, void *state);
 void gp_clip_rect(void *g, float x, float y, float w, float h);
 
+// Registers a font file (TTF/OTF) in a process-private GDI+ font collection.
+// Returns the number of font families added; their names are copied into
+// names (comma separated) when names != NULL.
+int gp_register_font_file(const wchar_t *path, wchar_t *names, int name_cap);
 void *gp_font_create(const wchar_t *name, float px, int style);
 void gp_font_free(void *f);
 float gp_font_px(void *f);
 float gp_text_measure(void *g, void *font, const wchar_t *s, int len, float *out_h);
 void gp_text_draw(void *g, void *font, const wchar_t *s, int len, float x, float y, float w, float h,
                   uint32_t argb, int align, int trim);
+int gp_image_draw(void *g, const wchar_t *path, float x, float y, float w, float h);
 
 #ifdef __cplusplus
 }

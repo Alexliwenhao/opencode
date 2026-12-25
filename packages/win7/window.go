@@ -52,8 +52,8 @@ func makeColor(r, g, b uint32) uintptr {
 func handleEditColors(hdc uintptr) uintptr {
 	gdi32.NewProc("SetBkMode").Call(hdc, transparent)
 	gdi32.NewProc("SetBkColor").Call(hdc, rgb(255, 255, 255))
-	gdi32.NewProc("SetTextColor").Call(hdc, makeColor(31, 41, 55))
-	return getStockObject(0) // WHITE_BRUSH
+	gdi32.NewProc("SetTextColor").Call(hdc, makeColor(23, 23, 23)) // Rune text-strong #171717
+	return getStockObject(0)                                       // WHITE_BRUSH
 }
 
 func (a *App) paintToScreen(hdc uintptr) {
@@ -72,7 +72,41 @@ func (a *App) paintToScreen(hdc uintptr) {
 	a.dib.blit(hdc)
 }
 
+// paintEditPlaceholder draws the Rune composer placeholder inside the empty,
+// focused native EDIT control. (EM_SETCUEBANNER is ignored by multiline edits,
+// so the text is rendered directly after the control paints itself.)
+func paintEditPlaceholder(hwnd uintptr) {
+	if getWindowText(hwnd) != "" {
+		return
+	}
+	hdc, _, _ := user32.NewProc("GetDC").Call(hwnd)
+	if hdc == 0 {
+		return
+	}
+	defer user32.NewProc("ReleaseDC").Call(hwnd, hdc)
+	face, _ := syscall.UTF16PtrFromString("Microsoft YaHei")
+	hf, _, _ := gdi32.NewProc("CreateFontW").Call(
+		uintptr(0xFFFFFFEC), // -20 logical height
+		0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0,
+		uintptr(unsafe.Pointer(face)),
+	)
+	old, _, _ := gdi32.NewProc("SelectObject").Call(hdc, hf)
+	gdi32.NewProc("SetBkMode").Call(hdc, transparent)
+	gdi32.NewProc("SetTextColor").Call(hdc, makeColor(143, 143, 143)) // Rune text-weak #8f8f8f
+	text, _ := syscall.UTF16PtrFromString(composerPlaceholder)
+	gdi32.NewProc("TextOutW").Call(hdc, 8, 5, uintptr(unsafe.Pointer(text)), uintptr(len([]rune(composerPlaceholder))))
+	gdi32.NewProc("SelectObject").Call(hdc, old)
+	gdi32.NewProc("DeleteObject").Call(hf)
+}
+
 func editWindowProc(hwnd, msg, wparam, lparam uintptr) uintptr {
+	if msg == wmPaint {
+		r := callWindowProc(editOldProc, hwnd, msg, wparam, lparam)
+		if appRef != nil && hwnd == appRef.editHwnd {
+			paintEditPlaceholder(hwnd)
+		}
+		return r
+	}
 	switch msg {
 	case wmKeyDown:
 		shift := getKeyState(vkShift)&0x8000 != 0
@@ -121,6 +155,13 @@ func editWindowProc(hwnd, msg, wparam, lparam uintptr) uintptr {
 		}
 	}
 	r := callWindowProc(editOldProc, hwnd, msg, wparam, lparam)
+	// Text mutations must erase the whole client area, otherwise the
+	// placeholder pixels painted by paintEditPlaceholder linger underneath the
+	// first typed characters.
+	switch msg {
+	case wmSetText, wmChar, wmKeyDown, 0x0302, 0x0303, 0x0304: // WM_PASTE/CLEAR/UNDO
+		user32.NewProc("InvalidateRect").Call(hwnd, 0, 1)
+	}
 	if appRef != nil {
 		switch msg {
 		case wmChar, wmKeyUp, 0x0302, 0x0303, 0x0304:
@@ -247,7 +288,10 @@ func runMain(cfg Config) int {
 		hf := createUIFont()
 		sendMessage(app.editHwnd, wmSetFont, hf, 1)
 		sendMessage(app.editHwnd, 0x00D3, 1|2, uintptr(8|(8<<16))) // EM_SETMARGINS
-		sendMessage(app.editHwnd, 0x00C5, 100000, 0)                // EM_SETLIMITTEXT
+		sendMessage(app.editHwnd, 0x00C5, 100000, 0)               // EM_SETLIMITTEXT
+		if cue, err := syscall.UTF16PtrFromString(composerPlaceholder); err == nil {
+			sendMessage(app.editHwnd, 0x1501, 1, uintptr(unsafe.Pointer(cue))) // EM_SETCUEBANNER (focused placeholder)
+		}
 		editOldProc = setWindowLongPtr(app.editHwnd, -4, editWndProcPtr)
 	}
 

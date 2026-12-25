@@ -98,20 +98,24 @@ type msgLayout struct {
 }
 
 var (
-	bodySpec   = fontSpec{size: 15, lineH: 26, family: "Microsoft YaHei"}
-	reasonSpec = fontSpec{size: 13.5, lineH: 22, family: "Microsoft YaHei"}
+	bodySpec   = fontSpec{size: 14.5, lineH: 25, family: "Inter"}
+	reasonSpec = fontSpec{size: 13, lineH: 21, family: "Inter"}
 )
 
+// uiFamily is the UI typeface of OpenCode's native desktop client (embedded
+// from packages/desktop/apps/desktop/assets/fonts/InterVariable.ttf).
 func uiFamily() string {
-	return "Microsoft YaHei"
+	return "Inter"
 }
 
+// codeFont uses CommitMono, the monospace font shipped with OpenCode Desktop
+// (packages/desktop/apps/desktop/assets/fonts/CommitMono-*.otf).
 func codeFont(px float32, bold bool) *Font {
 	st := 0
 	if bold {
 		st = 1
 	}
-	return font("Consolas", px, st)
+	return font("CommitMono", px, st)
 }
 
 func fontForStyle(style spanStyle, base fontSpec) *Font {
@@ -714,7 +718,7 @@ func highlightCodeLine(line string) codeLine {
 	for i < len(runes) {
 		r := runes[i]
 		if r == '#' || (r == '/' && i+1 < len(runes) && runes[i+1] == '/') || (r == '-' && i+1 < len(runes) && runes[i+1] == '-') {
-			add(string(runes[i:]), 0xFF7F8EA3)
+			add(string(runes[i:]), synComment)
 			break
 		}
 		if r == '"' || r == '\'' || r == '`' {
@@ -734,7 +738,7 @@ func highlightCodeLine(line string) codeLine {
 			if j > len(runes) {
 				j = len(runes)
 			}
-			add(string(runes[i:j]), 0xFFF6C177)
+			add(string(runes[i:j]), synString)
 			i = j
 			continue
 		}
@@ -743,7 +747,7 @@ func highlightCodeLine(line string) codeLine {
 			for j < len(runes) && (unicode.IsDigit(runes[j]) || runes[j] == '.' || runes[j] == 'x' || (runes[j] >= 'a' && runes[j] <= 'f') || (runes[j] >= 'A' && runes[j] <= 'F')) {
 				j++
 			}
-			add(string(runes[i:j]), 0xFF93C5FD)
+			add(string(runes[i:j]), synConstant)
 			i = j
 			continue
 		}
@@ -754,9 +758,9 @@ func highlightCodeLine(line string) codeLine {
 			}
 			word := string(runes[i:j])
 			if codeKeywords[word] {
-				add(word, 0xFFC4B5FD)
+				add(word, synKeyword)
 			} else if j < len(runes) && runes[j] == '(' {
-				add(word, 0xFF7DD3FC)
+				add(word, synProperty)
 			} else {
 				add(word, textColor)
 			}

@@ -65,6 +65,7 @@ type App struct {
 	dragStartScr  float32
 	toast         string
 	toastUntil    time.Time
+	panelOpen     string // "", "sessions" or "workspace" (Rune-style popover panels)
 }
 
 func newApp(cfg Config) *App {

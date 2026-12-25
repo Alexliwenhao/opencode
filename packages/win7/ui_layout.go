@@ -60,12 +60,15 @@ func describeTool(g *Graphics, call ToolCall, res *ToolResult, width float32) to
 		info.summary = call.Arguments
 	}
 	info.summary = strings.Join(strings.Fields(info.summary), " ")
+	if info.summary == "." {
+		info.summary = "工作区根目录"
+	}
 	if utf8.RuneCountInString(info.summary) > 72 {
 		info.summary = string([]rune(info.summary)[:72]) + "…"
 	}
 	if res == nil {
 		info.lines = []string{"正在执行…"}
-		info.height = 12 + 24 + 6 + 17 + 8
+		info.height = 40 + 1 + 6 + 18 + 8
 		return info
 	}
 	info.isError = res.Error
@@ -82,60 +85,79 @@ func describeTool(g *Graphics, call ToolCall, res *ToolResult, width float32) to
 	if len(info.lines) == 0 {
 		info.lines = []string{"(no output)"}
 	}
-	info.height = 12 + 24 + 6 + float32(len(info.lines))*17 + 8
+	info.height = 40 + 1 + 6 + float32(len(info.lines))*18 + 8
 	return info
 }
 
-func (a *App) sidebarW() float32 {
-	if a.width < 1000 {
-		return 236
-	}
-	return 272
+// Geometry follows OpenCode's native desktop (Rune) window: a 46px tab strip on
+// a light canvas, one rounded white session card, and the composer docked in
+// the card with a centred reading column.
+const composerPlaceholder = "输入消息，/ 命令 · @ 提及上下文…"
+
+func (a *App) tabBarH() float32 { return 46 }
+
+func (a *App) mainCardRect() rectF {
+	m := float32(8)
+	top := a.tabBarH() + 4
+	return rectF{m, top, float32(a.width) - 2*m, float32(a.height) - top - m}
 }
 
-func (a *App) headerH() float32 { return 68 }
-
 func (a *App) composerRect() rectF {
-	m := float32(24)
-	if a.width < 1000 {
-		m = 18
+	card := a.mainCardRect()
+	cw := card.w - 40
+	if cw > 900 {
+		cw = 900
 	}
-	sw := a.sidebarW()
-	h := float32(116)
-	y := float32(a.height) - h - 16
-	return rectF{sw + m, y, float32(a.width) - sw - 2*m, h}
+	if cw < 200 {
+		cw = card.w - 16
+	}
+	h := float32(104)
+	y := card.y + card.h - h - 14
+	return rectF{card.x + (card.w-cw)/2, y, cw, h}
 }
 
 func (a *App) editRect() rectF {
 	p := a.composerRect()
-	return rectF{p.x + 18, p.y + 10, p.w - 36, 48}
+	return rectF{p.x + 16, p.y + 11, p.w - 32, 34}
 }
 
 func (a *App) sendRect() rectF {
 	p := a.composerRect()
-	s := float32(40)
-	return rectF{p.x + p.w - 14 - s, p.y + p.h - 11 - s, s, s}
+	s := float32(30)
+	return rectF{p.x + p.w - 12 - s, p.y + p.h - 12 - s, s, s}
 }
 
 func (a *App) chatRect() rectF {
-	sw := a.sidebarW()
-	top := a.headerH()
+	card := a.mainCardRect()
+	top := card.y + 47
 	bottom := a.composerRect().y - 4
-	return rectF{sw, top, float32(a.width) - sw, bottom - top}
+	return rectF{card.x, top, card.w, bottom - top}
 }
 
 func (a *App) column() (float32, float32) {
 	c := a.chatRect()
-	x := c.x + 30
-	w := c.w - 30 - 30 - 12
-	if w > 900 {
-		// Keep the column readable on very wide displays while staying left aligned with the header.
-		w = 900
+	w := c.w - 48
+	if w > 820 {
+		w = 820
 	}
-	if w < 100 {
-		w = 100
+	if w < 160 {
+		w = c.w - 16
 	}
-	return x, w
+	return c.x + (c.w-w)/2, w
+}
+
+// sessionBadgeLetter picks the single-letter tab badge used by the native
+// desktop tab strip (first letter of the session title; "O" for a new chat).
+func sessionBadgeLetter(title string) string {
+	t := strings.TrimSpace(title)
+	if t == "" || t == "新对话" {
+		return "O"
+	}
+	r := []rune(t)[0]
+	if r >= 'a' && r <= 'z' {
+		r = r - 'a' + 'A'
+	}
+	return string(r)
 }
 
 func (a *App) addRegion(id, arg string, r rectF) {
@@ -283,7 +305,7 @@ func (a *App) userBubble(g *Graphics, text string, colWidth float32) (lines []te
 		w = 24
 	}
 	bubbleW = w + 28
-	bubbleH = float32(len(lines))*24 + 22
+	bubbleH = float32(len(lines))*bodySpec.lineH + 20
 	return
 }
 
