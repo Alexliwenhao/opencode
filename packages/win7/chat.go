@@ -112,7 +112,8 @@ func defaultSystemPrompt() string {
 	return "You are OpenCode, an AI coding agent running inside OpenCode Win7 Edition, a native desktop app on Windows 7.\n" +
 		"Be concise, accurate and practical. Reply in the same language as the user (use Chinese when the user writes Chinese).\n" +
 		"Use Markdown. For code, always use fenced code blocks with a language tag.\n" +
-		"When the user asks about code in the workspace, prefer using the provided tools (list_directory, read_file, write_file, run_command) instead of guessing. " +
+		"When the user asks about code in the workspace, prefer using the provided tools (list_directory, read_file, write_file, run_command, load_skill) instead of guessing. " +
+		"If the user refers to a skill by name, call load_skill to read its SKILL.md instructions before answering. " +
 		"All file paths are relative to the workspace directory. Never claim a command or file edit succeeded without a tool result."
 }
 
@@ -310,6 +311,11 @@ func agentTools() []wireTool {
 			Name:        "run_command",
 			Description: "Run a shell command with cmd.exe in the workspace and return its output. The user may be asked to approve the command.",
 			Parameters:  obj(map[string]interface{}{"command": str("Command line executed with cmd.exe /C, Windows 7 compatible syntax")}, []string{"command"}),
+		}},
+		{Type: "function", Function: wireToolSchema{
+			Name:        "load_skill",
+			Description: "Load the full instructions (SKILL.md) of a skill discovered in the workspace or user skills folders (.opencode/skills, .claude/skills, .agents/skills). Call this when a user mentions a skill by name.",
+			Parameters:  obj(map[string]interface{}{"name": str("Skill name shown in the Extensions panel")}, []string{"name"}),
 		}},
 	}
 }

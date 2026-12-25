@@ -60,9 +60,10 @@ Regenerate (from `packages/win7`): `python scripts/gen_from_desktop.py`
 - **Markdown rendering**: headings, paragraphs, bold/italic, inline code, bullet and numbered lists, quotes,
   dividers, light fenced code blocks with language header and `syntax-*` colours, a copy button (toast "已复制代码"),
   collapsible "思考过程" reasoning panel with character count, CJK-aware line wrapping.
-- **Agent tools** (OpenAI function calling): `list_directory`, `read_file`, `write_file`, `run_command`. Tool cards
-  show an icon, argument summary, done/failed/running state and monospace output preview. Writes and commands ask
-  for confirmation in a native dialog unless `autoApproveTools` is true; all paths are confined to the workspace.
+- **Agent tools** (OpenAI function calling): `list_directory`, `read_file`, `write_file`, `run_command`,
+  `load_skill` (reads a skill's `SKILL.md`; the tool card is labelled "加载技能"). Tool cards show an icon, argument
+  summary, done/failed/running state and monospace output preview. Writes and commands ask for confirmation in a
+  native dialog unless `autoApproveTools` is true; all paths are confined to the workspace.
 - **Sessions**: persisted in `%APPDATA%\OpenCodeWin7\sessions.json`; create, switch, close, delete, auto-titling,
   recency ordering; the active tab is always visible.
 - **Settings** (`Ctrl+,`, `Ctrl+O`, gear or model pill): sheet with API URL, API key, model, HTTP proxy,
@@ -71,12 +72,43 @@ Regenerate (from `packages/win7`): `python scripts/gen_from_desktop.py`
   themes (OpenCode `oc-2`, Alabaster, Catppuccin, Dracula, Tokyo Night, GitHub, Gruvbox, ...) and toggles dark
   mode with live preview; saving persists `theme` / `darkMode` to `config.json` and survives restarts. Native EDIT
   controls (composer, settings fields) follow the theme surface/text colours too.
-- **Split pane + built-in terminal panel**: the `>_` tab-strip icon or `Ctrl+`` ` (backtick) opens a resizable
-  right-hand terminal pane split beside the session card. Click the pane or its bottom input and type `cmd.exe`
-  commands (`Enter` runs, `↑/↓` command history, `Esc` returns to the composer); output appears in real time in the
-  CommitMono transcript with exit code and duration, auto-follow scrolling, wheel scrolling and a slim scrollbar.
-  Built-ins: `cd`, `pwd`, `cls`, `exit`. Drag the divider between card and pane to resize (pane min 320px, card min
-  520px). The pane follows the active light/dark theme.
+- **Split pane + multi-tab built-in terminal panel**: the `>_` tab-strip icon or `Ctrl+`` ` (backtick) opens a
+  resizable right-hand terminal pane split beside the session card. Its header carries a terminal tab strip
+  ("终端 1", "终端 2", ...): click a tab to switch, `×` closes that tab (closing the last tab collapses the pane),
+  `+` opens a new terminal tab. Every tab keeps its own transcript, command history (`↑/↓`), working directory and
+  running state, and tab titles reserve room for the close button so hovering never truncates them. Click the pane
+  or its bottom input and type `cmd.exe` commands (`Enter` runs, `↑/↓` command history, `Esc` returns to the
+  composer); output appears in real time in the CommitMono transcript with exit code and duration, auto-follow
+  scrolling, wheel scrolling and a slim scrollbar. Built-ins: `cd`, `pwd`, `cls`, `exit` (`exit` closes its tab, or
+  the pane for the last tab). Drag the divider between card and pane to resize (pane min 320px, card min 520px).
+  The pane follows the active light/dark theme.
+- **Automations (scheduled prompts)**: the clock icon in the tab strip opens the "自动化" popover listing each
+  automation's enabled dot, name, toggle switch, schedule and next run, last run time and run count, with
+  `运行` / `编辑` / `删除` buttons. The footer "新建自动化" opens a native modal editor (580×548) with name, interval
+  in minutes, or daily time `HH:MM` (local time), and a prompt; it validates required fields and time format
+  (`请输入名称`, `提示词不能为空`, `时间格式无效，请输入 HH:MM（例如 09:30）`, ...), previews the "下次运行" time live
+  while typing, and offers `删除自动化` when editing. A once-per-second scheduler fires due automations by
+  switching to (or creating) the session "自动化 · <name>" and sending the prompt through the normal agent loop;
+  if a generation is already running the scheduled run defers by one minute (manual `运行` shows a toast instead).
+  Automations persist in `%APPDATA%\OpenCodeWin7\automations.json` (enabled state and run statistics survive
+  restarts).
+- **Extensions panel (skills / plugins / LSP)**: the plug icon in the tab strip opens the "扩展" popover with a
+  `刷新` button to rescan:
+  - **Skills**: scans `.opencode\skills`, `.claude\skills` and `.agents\skills` in the workspace and user home
+    (`<name>\SKILL.md` folders or loose `*.md`), reading `name` / `description` from YAML frontmatter and showing a
+    workspace/global scope pill; clicking a skill row fills the composer with "请使用 <name> 技能：" (caret at the
+    end) and shows a toast;
+  - **Plugins**: lists entries of the `"plugin"` array in workspace/global `opencode.json(c)` plus `.js` / `.ts` /
+    `.mjs` / `.cjs` files under `.opencode\plugin` (JS plugins need the Bun runtime and are listed only, not
+    executed);
+  - **LSP**: detects relevant language servers from the workspace's source file extensions (Go, TypeScript /
+    JavaScript, Python, Rust, C / C++, Java, Lua → `gopls`, `typescript-language-server`/`vtsls`,
+    `pyright-langserver`/`pylsp`, `rust-analyzer`, `clangd`, `jdtls`, `lua-language-server`), counts files and
+    checks `PATH` for each server (green "已安装" / amber "未安装");
+  - each section is capped (6 skills / 2 plugins / 4 languages) with a "… 还有 N 个" overflow line.
+- **`load_skill` tool**: when the user refers to a skill by name, the model calls `load_skill` to read the full
+  `SKILL.md` and then follows its steps with `list_directory` / `read_file` / `run_command`; an unknown name returns
+  the list of available skills.
 - **Split pane + built-in browser / preview panel**: the globe icon in the tab strip opens a right-hand "浏览器" pane
   (sharing the right-hand slot with the terminal; they are mutually exclusive) that hosts Windows 7's built-in
   IE/MSHTML WebBrowser control (`atl.dll` `AtlAxWin` + `Shell.Explorer.2`, `IWebBrowser2`) — no Chromium or WebView2
@@ -92,10 +124,12 @@ Regenerate (from `packages/win7`): `python scripts/gen_from_desktop.py`
   config (`%USERPROFILE%\.config\opencode\opencode.jsonc` / `opencode.json`).
 - **Keyboard**: `Enter` send, `Shift+Enter` newline, `Ctrl+N` new session, `Ctrl+,` / `Ctrl+O` settings, `Ctrl+`` `
   toggle the right-hand pane (terminal/browser; registered as a thread accelerator so it also works while focus is
-  inside the browser page), `Esc` close panel / stop generation; mouse wheel and draggable scrollbar.
-- **Off-screen rendering**: `opencode-win7.exe -snapshot out.png [-demo] [-snapshot-view welcome|sessions|workspace|reasoning|streaming|terminal|browser] [-theme <id>] [-dark]`
+  inside the browser page), `Esc` close panel / stop generation; in the terminal pane `Enter` runs a command,
+  `↑/↓` walks history and `Esc` returns to the composer; mouse wheel and draggable scrollbar.
+- **Off-screen rendering**: `opencode-win7.exe -snapshot out.png [-demo] [-snapshot-view welcome|sessions|workspace|reasoning|streaming|terminal|browser|automations|extensions] [-theme <id>] [-dark]`
   renders the real UI into a PNG (visual regression checks, screenshots; `terminal` / `browser` show the split
-  terminal pane and the browser preview pane).
+  terminal pane (with two demo tabs) and the browser preview pane; `automations` / `extensions` show the automations
+  popover (with sample scheduled tasks) and the extensions panel).
 
 ## Installer (recommended)
 
@@ -243,6 +277,49 @@ The split browser pane was verified on the same Win7 VM (IE 8.0.7601, saved dark
   the browser at its last page (`preview.html`);
 - the header `×` closes the pane and restores the full-width card; `Esc` in the address bar returns to the composer.
 
+The multi-tab terminal was verified on the same Win7 VM (saved dark Catppuccin Frappe theme):
+
+- opening the pane via `>_` shows the tab strip with "终端 1", a `+` button and the close `×`; running `dir /b` in
+  tab 1 prints `hello.go`, `notes.txt`, `opencode.json`, `preview.html`, `README.md`, `src` (`退出码 0 · 0.23s`);
+- clicking `+` creates and activates "终端 2"; `echo tab two` prints `tab two` (`退出码 0 · 0.22s`);
+- clicking back to "终端 1" shows its own transcript and working directory — each tab keeps separate commands,
+  output, history and cwd;
+- hovering an inactive tab no longer truncates its title (width reserves the close slot); clicking a tab's `×`
+  closes that tab and activates the remaining one; closing the last tab collapses the pane and restores the
+  full-width card; `exit` closes the current tab.
+
+Automations were verified on the same Win7 VM:
+
+- clicking the clock icon opens the "自动化" popover (empty state "还没有自动化。"); "新建自动化" opens the modal
+  editor "新建自动化 - OpenCode for Windows 7" with the first field focused; clicking "保存" on an empty form shows
+  the red hint `请输入名称`;
+- filling name `Win7 Auto Test`, interval `1` minute and prompt `Reply with exactly: AUTO_OK` and saving adds the
+  row `每 1 分钟 · 下次 2026-12-25 17:46 · 尚未运行`;
+- clicking "运行" switches to a new session "自动化 · Win7 Auto Test", streams back `AUTO_OK` and updates the row to
+  `已运行 1 次`;
+- after one minute the scheduler fires the automation on schedule (run count climbed to `已运行 4 次`, toast
+  "自动化已运行: Win7 Auto Test");
+- the toggle disables it (`每 1 分钟 · 已停用`, no further runs); after restarting the app the automation is still
+  listed as disabled with `已运行 4 次` and its last run time;
+- "编辑" opens "编辑自动化 - OpenCode for Windows 7" prefilled with `Win7 Auto Test`, interval `1` and the prompt;
+  changing the interval to `5` updates the dialog's "下次运行" live from `17:54` to `17:58`; saving updates the row
+  to `每 5 分钟 · 下次 2026-12-25 17:58`;
+- "删除自动化" in the editor (and "删除" on the row) removes it and restores the empty state; "取消" closes the
+  editor without changes.
+
+The extensions panel and the `load_skill` tool were verified on the same Win7 VM:
+
+- clicking the plug icon opens the "扩展" popover: `.opencode\skills\win7-check\SKILL.md` is listed under
+  "技能 (1)" as `win7-check` (workspace scope); the `"plugin"` array in `opencode.json` lists
+  `opencode-win7-demo-plugin` and `opencode-workspace-lint` under "插件 (2)" (marked as list-only); LSP shows
+  "Go · 2 个文件 · gopls 未安装（PATH 中未找到 gopls）"; "刷新" rescans;
+- clicking the `win7-check` skill row closes the popover, fills the composer with "请使用 win7-check 技能：" (caret at
+  the end — typing `APPEND_OK` appends after the prefix) and toasts "已填入技能提示：win7-check";
+- sending the prompt makes the model call `load_skill` (tool card "加载技能 win7-check · 完成" showing the SKILL.md
+  content), then `list_directory`, `read_file` (`notes.txt`, `hello.go`) and `run_command`
+  (`echo WIN7_SKILL_OK & echo EXITCODE=%ERRORLEVEL%` → `WIN7_SKILL_OK`, `EXITCODE=0`), ending with
+  `SKILL win7-check loaded`.
+
 ![Browser pane listing the workspace directory](docs/screenshot-vm-win7-browser-open.png)
 ![preview.html rendered with script output JS_OK](docs/screenshot-vm-win7-browser-preview.png)
 ![Link navigation to notes.txt with synced address bar](docs/screenshot-vm-win7-browser-notes.png)
@@ -268,8 +345,19 @@ The split browser pane was verified on the same Win7 VM (IE 8.0.7601, saved dark
 ![Terminal running cd, dir and echo with exit codes](docs/screenshot-vm-win7-terminal-commands.png)
 ![Chat streaming SPLIT_OK while the terminal stays open](docs/screenshot-vm-win7-terminal-split-chat.png)
 ![Terminal pane resized 320px by dragging the divider](docs/screenshot-vm-win7-terminal-resized.png)
+![Multi-tab terminal in the Win7 VM (tab 1 and tab 2 keep separate transcripts)](docs/screenshot-vm-win7-terminal-tabs.png)
+![Automations popover in the Win7 VM (enabled scheduled task)](docs/screenshot-vm-win7-automations.png)
+![Edit automation dialog in the Win7 VM (prefilled fields and next-run preview)](docs/screenshot-vm-win7-auto-dialog.png)
+![Extensions panel in the Win7 VM (skills / plugins / LSP detection)](docs/screenshot-vm-win7-extensions.png)
+![load_skill tool card and skill run in the Win7 VM](docs/screenshot-vm-win7-skill-tool.png)
 ![Off-screen snapshot: split terminal (Rune light oc-2)](docs/screenshot-rune-terminal-light.png)
 ![Off-screen snapshot: split terminal (Catppuccin Frappe dark)](docs/screenshot-rune-terminal-dark.png)
+![Off-screen snapshot: multi-tab terminal (Rune light oc-2)](docs/screenshot-rune-terminal-tabs-light.png)
+![Off-screen snapshot: multi-tab terminal (Catppuccin Frappe dark)](docs/screenshot-rune-terminal-tabs-dark.png)
+![Off-screen snapshot: automations popover (Rune light oc-2)](docs/screenshot-rune-automations-light.png)
+![Off-screen snapshot: automations popover (Catppuccin Frappe dark)](docs/screenshot-rune-automations-dark.png)
+![Off-screen snapshot: extensions panel (Rune light oc-2)](docs/screenshot-rune-extensions-light.png)
+![Off-screen snapshot: extensions panel (Catppuccin Frappe dark)](docs/screenshot-rune-extensions-dark.png)
 ![Off-screen snapshot: split browser preview (Rune light oc-2)](docs/screenshot-rune-browser-light.png)
 ![Off-screen snapshot: split browser preview (Catppuccin Frappe dark)](docs/screenshot-rune-browser-dark.png)
 ![Off-screen snapshot: oc-2 dark](docs/screenshot-rune-dark-oc2.png)
@@ -286,12 +374,15 @@ The split browser pane was verified on the same Win7 VM (IE 8.0.7601, saved dark
 | `settings.go` | Light settings window (fields, Test connection, Save/Cancel). |
 | `app.go` | App state, sessions, agent loop (streaming + tool-call steps), config application. |
 | `chat.go` | Config load/save/import, OpenAI wire types, SSE streaming client, model listing, error mapping. |
-| `tools.go` | Built-in tools (`list_directory`, `read_file`, `write_file`, `run_command`). |
-| `events.go` | Mouse/keyboard/wheel/timer handling, panel toggling, hit testing, toasts, split divider drag and terminal wheel scrolling. |
-| `terminal.go` | Split terminal pane: state, `cmd.exe` execution (`chcp 65001`, `cd`/`pwd`/`cls`/`exit` built-ins, command history), monospace wrapping and GDI+ painting. |
+| `tools.go` | Built-in tools (`list_directory`, `read_file`, `write_file`, `run_command`, `load_skill`). |
+| `events.go` | Mouse/keyboard/wheel/timer handling, panel toggling, hit testing, toasts, split divider drag, terminal wheel scrolling and the automation scheduler tick. |
+| `terminal.go` | Multi-tab split terminal pane: `termTab` state (per-tab transcript/history/cwd/scroll/busy), tab strip (switch, close, `+` new tab), `cmd.exe` execution (`chcp 65001`, `cd`/`pwd`/`cls`/`exit` built-ins, command history), monospace wrapping and GDI+ painting. |
 | `browser.go` | Split browser preview pane: `atl.dll`/`Shell.Explorer.2` (`IWebBrowser2`) COM calls, URL normalization, back/forward/reload/home, address bar + page location sync, `FEATURE_BROWSER_EMULATION` setup, toolbar and snapshot-preview painting. |
-| `ui_layout.go` | Rune layout geometry (tab strip/card/composer/panels), hit regions, message layout cache, tool summaries. |
-| `ui_paint.go` | All GDI+ painting: tab strip, session card, chat, Markdown blocks, code blocks (copy button), tool cards, welcome, composer, toast, sessions/workspace panels. |
+| `automations.go` | Automation model and `automations.json` persistence, interval/daily schedule computation, once-per-second `tickAutomations` scheduler and `fireAutomation` (reuses the normal agent loop), popover painting. |
+| `automation_dialog.go` | Modal automation editor (`AutomationWindow`, 580×548): native EDIT fields for name/interval/daily time/prompt, live next-run preview, validation hints, Save / Cancel / Delete automation. |
+| `extensions.go` | Extensions panel: skill discovery (workspace and home `.opencode`/`.claude`/`.agents` `skills` + `SKILL.md` frontmatter), plugin inventory (`"plugin"` array in `opencode.json(c)` and `.opencode\plugin` files), LSP detection (source-file counts by extension + `PATH` lookup of server binaries), popover painting. |
+| `ui_layout.go` | Rune layout geometry (tab strip/card/composer/panels), hit regions, message layout cache, tool summaries (incl. "加载技能"). |
+| `ui_paint.go` | All GDI+ painting: tab strip (incl. clock/plug icons), session card, chat, Markdown blocks, code blocks (copy button), tool cards, welcome, composer, toast, sessions/workspace/automations/extensions panels. |
 | `markdown.go` | Markdown block/inline parser, CJK-aware wrapping, syntax highlighting (theme tokens), Inter/CommitMono font specs. |
 | `gfx.go`, `gp.c`, `gp.h` | GDI+ flat-API binding (private font collection, PNG drawing), theme colour variables, off-screen DIB. |
 | `desktop_theme_gen.go` | **Generated**: resolved `oc-2` tokens from `theme.json`/`themes.json` (107 light / 107 dark), 147 palette colours, 616 `zh.json` strings. |
@@ -311,17 +402,28 @@ The split browser pane was verified on the same Win7 VM (IE 8.0.7601, saved dark
 - Upstream `packages/desktop` Rust/Rune code cannot be built or run on Win7 (see evidence above); this is a
   Win7-native port using its theme, fonts, icon, strings and interface structure, implemented in Go.
 - The core native desktop surface is covered (session tabs, panels, chat/streaming/reasoning/code/tool cards,
-  composer, settings, copy, welcome, 47 upstream themes + dark mode, resizable split pane + built-in terminal
-  panel + embedded browser/preview pane), but not the entire upstream desktop feature set (multi-tab terminal,
-  plugin/skill marketplace, LSP, automations, ...). Their Chinese strings already sit in `desktopStrings` for future
-  wiring.
+  composer, settings, copy, welcome, 47 upstream themes + dark mode, resizable split pane + multi-tab terminal
+  panel + embedded browser/preview pane, automations, extensions panel with skills / plugins / LSP detection and
+  the `load_skill` tool), but not the entire upstream desktop feature set. Known gaps:
+  - **JS/TS plugins are listed only, not executed** — running them needs the Bun runtime, which cannot run on
+    Win7; the panel shows the `"plugin"` config entries and `.opencode\plugin` files;
+  - **LSP is local detection only** — relevant language servers are inferred from workspace file extensions and
+    checked against `PATH`; no language-server client sessions (completion, diagnostics, go-to-definition) yet;
+  - **Automations only run while the app is running** — the scheduler lives in the app's message loop; supported
+    plans are "every N minutes" and "daily at HH:MM" (upstream cron/event triggers and approval flows are not
+    wired); one generation at a time, so a due run defers by one minute if a reply is streaming;
+  - **Skills come from local folders** — `.opencode\skills`, `.claude\skills`, `.agents\skills` in the workspace
+    and user home; no remote skill marketplace/download;
+  - other upstream desktop features not implemented here: workspace file tree viewer/editor, Markdown preview
+    pane, multi-engine browser, Office preview, auto-update, multi-window, ...
 - The browser pane uses Windows 7's built-in IE/MSHTML engine (`atl.dll` + `Shell.Explorer.2`), not Chromium: rendering
   depends on the installed IE version (stock Win7 ships IE8; installing IE11 enables more modern CSS/JS). First use
   writes the current user's `HKCU\Software\Microsoft\Internet Explorer\Main\FeatureControl\FEATURE_BROWSER_EMULATION`
   to enable the newest document mode; double-clicking a file in the directory listing is handled by the shell's
   default open action (type the file name in the address bar to preview it inside the pane).
 - The terminal pane is a `cmd.exe` pipe-based command runner (Windows 7 has no ConPTY), not a full VT100 emulator:
-  full-screen interactive programs (`vim`, `top`), ANSI colour sequences and Tab completion are not supported.
+  full-screen interactive programs (`vim`, `top`), ANSI colour sequences and Tab completion are not supported; each
+  tab runs one command at a time, and tabs are kept for the current app session only.
 - The release ships both a formal installer (`opencode-win7-setup.exe`) and the portable executable; the installer is
   not code-signed, so Windows shows the standard "unknown publisher" prompt when it is run from a network share or
   the internet.

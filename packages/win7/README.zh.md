@@ -58,9 +58,9 @@ gdiplus.dll, KERNEL32.dll, msvcrt.dll
 - **Markdown 渲染**：标题、段落、粗体/斜体、行内代码、无序/有序列表、引用、分隔线、带语言标签与语法高亮的
   浅色代码块（语法色取自 `syntax-*` token），代码块右上角「复制」按钮可复制代码（toast 提示「已复制代码」）；
   推理模型的「思考过程」可折叠（折叠/展开、字数统计）；中文按字断行。
-- **内置 Agent 工具**（OpenAI function calling）：`list_directory`、`read_file`、`write_file`、`run_command`。
-  工具卡片显示图标、参数摘要、完成/失败/运行中状态与等宽字体输出预览；写文件/执行命令默认弹出原生授权框
-  （`autoApproveTools: true` 可免确认）；所有路径限制在配置的工作目录内。
+- **内置 Agent 工具**（OpenAI function calling）：`list_directory`、`read_file`、`write_file`、`run_command`、
+  `load_skill`（读取技能 `SKILL.md` 全文，工具卡片显示「加载技能」）。工具卡片显示图标、参数摘要、完成/失败/运行中状态与
+  等宽字体输出预览；写文件/执行命令默认弹出原生授权框（`autoApproveTools: true` 可免确认）；所有路径限制在配置的工作目录内。
 - **会话管理**：保存到 `%APPDATA%\OpenCodeWin7\sessions.json`，支持新建、切换、删除、自动起标题、按时间排序；
   标签栏按最近使用排列并始终显示当前会话。
 - **设置窗口**（`Ctrl+,`、`Ctrl+O` 或右上角齿轮 / 模型胶囊）：设置面板，包含 API 地址、API Key、模型名称、
@@ -68,11 +68,32 @@ gdiplus.dll, KERNEL32.dll, msvcrt.dll
 - **主题切换与深色模式**：设置窗口底部「外观」一栏可循环切换上游 `themes.json` 的全部 47 套主题（OpenCode `oc-2`、
   Alabaster、Catppuccin、Dracula、Tokyo Night、GitHub、Gruvbox 等）并开关深色模式，点击即时预览，保存后写入
   `config.json` 的 `theme` / `darkMode` 字段并在重启后保持；原生输入框（Composer、设置字段）同步切换底色与文字色。
-- **分屏 + 内置终端面板**：顶部标签栏 `>_` 图标或 `Ctrl+`` `（反引号）打开右侧可调宽度的分屏终端面板，点击面板内或
-  底部输入框后可直接输入 `cmd.exe` 命令（`Enter` 执行、`↑/↓` 历史命令、`Esc` 回到对话输入框），输出以 CommitMono
-  等宽字体实时显示在转录区（带退出码与耗时、自动跟随滚动、滚轮滚动、细滚动条）；内置 `cd` / `pwd` / `cls` / `exit`
-  处理；中间分隔条可鼠标拖动调整会话卡片与终端面板的宽度（最小 320px，会话卡片最小 520px）；终端面板随主题切换
-  浅色/深色配色。
+- **分屏 + 多标签内置终端面板**：顶部标签栏 `>_` 图标或 `Ctrl+`` `（反引号）打开右侧可调宽度的分屏终端面板，
+  标题栏内含终端标签条：「终端 1」「终端 2」…，点击标签切换，标签上 `×` 关闭该标签（关闭最后一个标签时收起面板），
+  `+` 新建终端标签；每个标签拥有独立的转录、命令历史（`↑/↓`）、工作目录与运行中状态，标签标题宽度预留关闭按钮位置、
+  悬停不会截断。点击面板内或底部输入框后可直接输入 `cmd.exe` 命令（`Enter` 执行、`↑/↓` 历史命令、`Esc` 回到对话输入框），
+  输出以 CommitMono 等宽字体实时显示在转录区（带退出码与耗时、自动跟随滚动、滚轮滚动、细滚动条）；内置
+  `cd` / `pwd` / `cls` / `exit` 处理（`exit` 关闭当前标签，最后一个标签则收起面板）；中间分隔条可鼠标拖动调整
+  会话卡片与终端面板的宽度（最小 320px，会话卡片最小 520px）；终端面板随主题切换浅色/深色配色。
+- **自动化（计划任务）**：顶部标签栏时钟图标打开「自动化」浮层：列出每个自动化的启用圆点、名称、开关、计划与下次运行时间、
+  上次运行时间与运行次数，以及 `运行` / `编辑` / `删除` 按钮；底部「新建自动化」打开原生模态编辑对话框（580×548），
+  可填名称、间隔分钟数（如每 60 分钟）或每日时间 `HH:MM`（本地时间）、提示词，实时预览「下次运行」时间，带必填与格式校验
+  提示（`请输入名称`、`提示词不能为空`、`时间格式无效，请输入 HH:MM（例如 09:30）` 等）；编辑已有自动化时对话框可
+  `删除自动化`。到点后每秒检查的调度器自动切换到（或新建）会话「自动化 · <名称>」并通过正常 Agent 循环发送提示词；
+  若到点时正在生成回复则自动顺延 1 分钟；`运行` 可手动立即触发（生成中会 toast 提示）。自动化保存在
+  `%APPDATA%\OpenCodeWin7\automations.json`，重启后保留启用状态与运行统计。
+- **扩展面板（技能 / 插件 / LSP）**：顶部标签栏插头图标打开「扩展」浮层，右上角 `刷新` 重新扫描：
+  - **技能**：扫描工作区与用户主目录的 `.opencode\skills`、`.claude\skills`、`.agents\skills`
+    （支持 `<名称>\SKILL.md` 或目录下的 `*.md`），读取 YAML frontmatter 的 `name` / `description`，显示作用域标签
+    （工作区/全局）；点击技能行会把「请使用 <名称> 技能：」填入输入框（光标位于末尾）并 toast 提示；
+  - **插件**：列出工作区/全局 `opencode.json(c)` 中 `"plugin"` 数组的条目以及 `.opencode\plugin` 下的
+    `.js`/`.ts`/`.mjs`/`.cjs` 文件（JS 插件需要 Bun 运行时，本移植版仅列出不执行）；
+  - **LSP 语言服务器**：按工作区源码文件扩展名（Go / TypeScript / JavaScript / Python / Rust / C / C++ / Java / Lua）
+    列出相关语言服务器（`gopls`、`typescript-language-server`/`vtsls`、`pyright-langserver`/`pylsp`、`rust-analyzer`、
+    `clangd`、`jdtls`、`lua-language-server`），统计文件数量并在 `PATH` 中检测是否已安装（绿点「已安装」/ 黄点「未安装」）；
+  - 每个分区最多显示 6 个技能 / 2 个插件 / 4 种语言，超出部分以「… 还有 N 个」提示。
+- **技能加载工具 `load_skill`**：模型在对话中引用技能名称时会调用 `load_skill` 工具读取对应 `SKILL.md` 全文并按其步骤
+  使用 `list_directory` / `read_file` / `run_command` 等工具完成任务；未找到时返回可用技能列表。
 - **分屏 + 内置浏览器 / 预览面板**：顶部标签栏地球图标打开右侧「浏览器」分屏面板（与终端面板互斥共用右侧窗格），
   托管 Windows 7 自带的 IE/MSHTML WebBrowser 控件（`atl.dll` 的 `AtlAxWin` + `Shell.Explorer.2`、`IWebBrowser2`），
   无需 Chromium/WebView2；工具栏提供后退、前进、刷新、回到工作区按钮，原生 `EDIT` 地址栏支持
@@ -84,10 +105,12 @@ gdiplus.dll, KERNEL32.dll, msvcrt.dll
 - **自动导入配置**：首次启动时尝试读取本机已有的 OpenCode 配置（`%USERPROFILE%\.config\opencode\opencode.jsonc` /
   `opencode.json`）中的第一个 OpenAI 兼容 provider。
 - **快捷键**：`Enter` 发送、`Shift+Enter` 换行、`Ctrl+N` 新建会话、`Ctrl+,` / `Ctrl+O` 打开设置、`Ctrl+`` ` 开关右侧分屏
-  （终端/浏览器；通过线程加速键注册，焦点在浏览器页面内时同样生效）、`Esc` 关闭面板/停止生成；鼠标滚轮与滚动条拖动滚动对话。
-- **离屏预览**：`opencode-win7.exe -snapshot out.png [-demo] [-snapshot-view welcome|sessions|workspace|reasoning|streaming|terminal|browser] [-theme <id>] [-dark]`
+  （终端/浏览器；通过线程加速键注册，焦点在浏览器页面内时同样生效）、`Esc` 关闭面板/停止生成；终端面板内 `Enter` 执行命令、
+  `↑/↓` 历史命令、`Esc` 回到对话输入框；鼠标滚轮与滚动条拖动滚动对话。
+- **离屏预览**：`opencode-win7.exe -snapshot out.png [-demo] [-snapshot-view welcome|sessions|workspace|reasoning|streaming|terminal|browser|automations|extensions] [-theme <id>] [-dark]`
   可在无显示器的情况下把真实界面渲染成 PNG（用于视觉回归测试与截图，`-theme` / `-dark` 可预览任意上游主题与深色模式，
-  `terminal` / `browser` 视图分别展示分屏终端面板与浏览器预览面板）。
+  `terminal` / `browser` 分别展示分屏终端面板（含双标签示例）与浏览器预览面板，`automations` / `extensions`
+  分别展示自动化浮层（含示例计划任务）与扩展面板）。
 
 ## 安装程序（推荐）
 
@@ -227,6 +250,40 @@ $env:PATH   = "$env:GOROOT\bin;D:\MinGW\mingw64\bin;$env:PATH"
   点击地球图标重新打开浏览器即恢复上次页面（`preview.html`）；
 - 点击浏览器标题栏 `×`：关闭面板，会话卡片恢复全宽；`Esc` 从地址栏回到对话输入框。
 
+多标签终端面板在同一台 Win7 虚拟机（已保存的深色 Catppuccin Frappe 主题）中实测通过：
+
+- 点击 `>_` 打开终端面板，标签条显示「终端 1」与 `+` 按钮、`×` 关闭按钮；在标签 1 执行 `dir /b` 输出
+  `hello.go`、`notes.txt`、`opencode.json`、`preview.html`、`README.md`、`src`（`退出码 0 · 0.23s`）；
+- 点击 `+` 新建「终端 2」并切换为活动标签，执行 `echo tab two` 输出 `tab two`（`退出码 0 · 0.22s`）；
+- 点回「终端 1」仍显示自己的转录与工作目录，两个标签的命令、输出、历史、目录互不干扰；
+- 悬停非活动标签时其标题不再被截断（标题宽度已为关闭按钮预留空间）；点击标签上的 `×` 关闭该标签并自动切到剩余标签；
+  关闭最后一个标签后右侧面板收起、会话卡片恢复全宽；`exit` 命令关闭当前标签。
+
+自动化在同一台 Win7 虚拟机中实测通过：
+
+- 点击标签栏时钟图标打开「自动化」浮层：初始为空状态「还没有自动化。」；点击底部「新建自动化」打开模态对话框
+  （标题「新建自动化 - OpenCode for Windows 7」），首个字段自动获得焦点；不填内容点「保存」提示红字 `请输入名称`；
+- 填写名称 `Win7 Auto Test`、间隔 `1` 分钟、提示词 `Reply with exactly: AUTO_OK` 保存后，浮层出现该行：
+  `每 1 分钟 · 下次 2026-12-25 17:46 · 尚未运行`；
+- 点击「运行」：立即切换到新建的会话「自动化 · Win7 Auto Test」并流式返回 `AUTO_OK`，行内更新为 `已运行 1 次`；
+- 等待 1 分钟后调度器按计划自动再次触发（依次达到 `已运行 4 次`，并弹出 toast「自动化已运行: Win7 Auto Test」）；
+- 点击开关停用：行显示 `每 1 分钟 · 已停用` 且不再触发；重启应用后自动化仍在（停用状态、已运行 4 次、上次运行 17:49 保留）；
+- 点击「编辑」打开「编辑自动化 - OpenCode for Windows 7」：名称 `Win7 Auto Test`、间隔 `1`、提示词预填；
+  把间隔改为 `5` 时对话框内「下次运行」实时由 `17:54` 变为 `17:58`（无需重新打开）；保存后行更新为 `每 5 分钟 · 下次 2026-12-25 17:58`；
+- 在编辑对话框点击「删除自动化」或在行上点击「删除」：该行消失并恢复空状态；`取消` 关闭对话框不改动数据。
+
+扩展面板与 `load_skill` 工具在同一台 Win7 虚拟机中实测通过：
+
+- 点击标签栏插头图标打开「扩展」浮层：工作区 `.opencode\skills\win7-check\SKILL.md` 被发现为「技能 (1) win7-check
+  （工作区）检查 Windows 7 工作区的构建与运行状态，输出验证步骤清单」；`opencode.json` 中 `"plugin"` 数组的
+  `opencode-win7-demo-plugin`、`opencode-workspace-lint` 列为「插件 (2)」（标注仅列出不执行）；LSP 检测到工作区
+  2 个 Go 文件并显示「Go · 2 个文件 · gopls 未安装（PATH 中未找到 gopls）」；点击「刷新」重新扫描；
+- 点击 `win7-check` 技能行：浮层关闭，输入框自动填入「请使用 win7-check 技能：」并 toast「已填入技能提示：win7-check」，
+  光标位于末尾，继续键入 `APPEND_OK` 追加在冒号之后；
+- 发送提示后模型调用 `load_skill`（工具卡片显示「加载技能 win7-check · 完成」及 SKILL.md 内容），随后按技能步骤依次调用
+  `list_directory`、`read_file`（`notes.txt`、`hello.go`）、`run_command`（`echo WIN7_SKILL_OK & echo EXITCODE=%ERRORLEVEL%`
+  → `WIN7_SKILL_OK`、`EXITCODE=0`），最终回答以 `SKILL win7-check loaded` 结尾。
+
 ![Win7 虚拟机：浏览器面板（工作区目录列表）](docs/screenshot-vm-win7-browser-open.png)
 ![Win7 虚拟机：浏览器渲染 preview.html 并执行脚本（JS_OK）](docs/screenshot-vm-win7-browser-preview.png)
 ![Win7 虚拟机：点击页面链接跳转到 notes.txt（地址栏同步）](docs/screenshot-vm-win7-browser-notes.png)
@@ -252,8 +309,19 @@ $env:PATH   = "$env:GOROOT\bin;D:\MinGW\mingw64\bin;$env:PATH"
 ![Win7 虚拟机：cd、dir、echo 等命令与退出码](docs/screenshot-vm-win7-terminal-commands.png)
 ![Win7 虚拟机：分屏下对话与终端同时工作（SPLIT_OK）](docs/screenshot-vm-win7-terminal-split-chat.png)
 ![Win7 虚拟机：拖动分隔条调整终端面板宽度](docs/screenshot-vm-win7-terminal-resized.png)
+![Win7 虚拟机：多标签终端（终端 1 / 终端 2 独立转录）](docs/screenshot-vm-win7-terminal-tabs.png)
+![Win7 虚拟机：自动化浮层（已启用的计划任务）](docs/screenshot-vm-win7-automations.png)
+![Win7 虚拟机：编辑自动化对话框（预填字段与下次运行预览）](docs/screenshot-vm-win7-auto-dialog.png)
+![Win7 虚拟机：扩展面板（技能 / 插件 / LSP 检测）](docs/screenshot-vm-win7-extensions.png)
+![Win7 虚拟机：load_skill 工具卡片与技能执行结果](docs/screenshot-vm-win7-skill-tool.png)
 ![离屏快照：分屏终端（Rune 浅色 oc-2）](docs/screenshot-rune-terminal-light.png)
 ![离屏快照：分屏终端（深色 Catppuccin Frappe）](docs/screenshot-rune-terminal-dark.png)
+![离屏快照：多标签终端（Rune 浅色 oc-2）](docs/screenshot-rune-terminal-tabs-light.png)
+![离屏快照：多标签终端（深色 Catppuccin Frappe）](docs/screenshot-rune-terminal-tabs-dark.png)
+![离屏快照：自动化浮层（Rune 浅色 oc-2）](docs/screenshot-rune-automations-light.png)
+![离屏快照：自动化浮层（深色 Catppuccin Frappe）](docs/screenshot-rune-automations-dark.png)
+![离屏快照：扩展面板（Rune 浅色 oc-2）](docs/screenshot-rune-extensions-light.png)
+![离屏快照：扩展面板（深色 Catppuccin Frappe）](docs/screenshot-rune-extensions-dark.png)
 ![离屏快照：分屏浏览器预览（Rune 浅色 oc-2）](docs/screenshot-rune-browser-light.png)
 ![离屏快照：分屏浏览器预览（深色 Catppuccin Frappe）](docs/screenshot-rune-browser-dark.png)
 ![离屏快照：oc-2 深色模式](docs/screenshot-rune-dark-oc2.png)
@@ -270,12 +338,15 @@ $env:PATH   = "$env:GOROOT\bin;D:\MinGW\mingw64\bin;$env:PATH"
 | `settings.go` | 浅色设置窗口（字段、测试连接、保存/取消）。 |
 | `app.go` | 应用状态、会话、Agent 循环（流式 + 工具调用步骤）、应用配置。 |
 | `chat.go` | 配置读写/导入、OpenAI 协议类型、SSE 流式客户端、模型列表、错误映射。 |
-| `tools.go` | 内置工具（`list_directory`、`read_file`、`write_file`、`run_command`）。 |
-| `events.go` | 鼠标/键盘/滚轮/定时器事件、面板开关、命中测试、toast、分屏拖动手柄与终端滚轮。 |
-| `terminal.go` | 分屏终端面板：状态、`cmd.exe` 执行（`chcp 65001`、`cd`/`pwd`/`cls`/`exit` 内建、历史命令）、等宽自动换行与 GDI+ 绘制。 |
+| `tools.go` | 内置工具（`list_directory`、`read_file`、`write_file`、`run_command`、`load_skill`）。 |
+| `events.go` | 鼠标/键盘/滚轮/定时器事件、面板开关、命中测试、toast、分屏拖动手柄、终端滚轮与自动化调度 tick。 |
+| `terminal.go` | 多标签分屏终端面板：`termTab` 状态（独立转录/历史/目录/滚动/运行中）、标签条（切换、关闭、`+` 新建）、`cmd.exe` 执行（`chcp 65001`、`cd`/`pwd`/`cls`/`exit` 内建、历史命令）、等宽自动换行与 GDI+ 绘制。 |
 | `browser.go` | 分屏浏览器预览面板：`atl.dll`/`Shell.Explorer.2`（`IWebBrowser2`）COM 调用、URL 规范化、后退/前进/刷新/工作区、地址栏与页面位置同步、`FEATURE_BROWSER_EMULATION` 设置、工具栏与快照预览绘制。 |
-| `ui_layout.go` | Rune 布局几何（标签栏/卡片/Composer/面板）、命中区域、消息布局缓存、工具摘要。 |
-| `ui_paint.go` | 全部 GDI+ 绘制：标签栏、会话卡片、对话、Markdown 块、代码块（复制按钮）、工具卡片、欢迎页、Composer、toast、会话/工作区浮层。 |
+| `automations.go` | 自动化计划任务：`Automation` 模型与 `automations.json` 持久化、间隔/每日时间计划计算、每秒 `tickAutomations` 调度与 `fireAutomation` 触发（复用正常 Agent 循环）、浮层绘制。 |
+| `automation_dialog.go` | 自动化模态编辑对话框（`AutomationWindow`，580×548）：名称/间隔/每日时间/提示词原生 EDIT、实时「下次运行」预览、校验提示、保存/取消/删除自动化。 |
+| `extensions.go` | 扩展面板：技能发现（工作区与主目录 `.opencode`/`.claude`/`.agents` 的 `skills` + `SKILL.md` frontmatter）、插件清单（`opencode.json(c)` 的 `"plugin"` 数组与 `.opencode\plugin` 文件）、LSP 检测（按工作区源文件扩展名统计 + `PATH` 查找服务器）、浮层绘制。 |
+| `ui_layout.go` | Rune 布局几何（标签栏/卡片/Composer/面板）、命中区域、消息布局缓存、工具摘要（含「加载技能」）。 |
+| `ui_paint.go` | 全部 GDI+ 绘制：标签栏（含时钟/插头图标）、会话卡片、对话、Markdown 块、代码块（复制按钮）、工具卡片、欢迎页、Composer、toast、会话/工作区/自动化/扩展浮层。 |
 | `markdown.go` | Markdown 块级/行内解析、CJK 断行、语法高亮（syntax token）、Inter/CommitMono 字体规格。 |
 | `gfx.go`、`gp.c`、`gp.h` | GDI+ flat API 绑定（私有字体注册、PNG 绘制）、主题颜色变量、离屏 DIB。 |
 | `desktop_theme_gen.go` | **自动生成**：上游 `theme.json`/`themes.json`（oc-2）解析出的 107 个浅色/深色 token、147 个调色板色、616 条 zh.json 文案。 |
@@ -294,15 +365,24 @@ $env:PATH   = "$env:GOROOT\bin;D:\MinGW\mingw64\bin;$env:PATH"
 - 上游 `packages/desktop` 的 Rust/Rune 源码本身无法在 Win7 上编译运行（见上文证据），本客户端是使用其
   主题、字体、图标、中文文案与界面结构的 **Win7 原生移植层**，Go 源码实现界面与交互。
 - 当前覆盖了原生桌面的核心界面与功能（会话标签、面板、对话/流式/推理/代码/工具卡片、Composer、设置、复制、
-  47 套上游主题切换与深色模式、可调分屏 + 内置终端面板、嵌入式浏览器/本地 HTML 预览面板等），但尚未实现上游完整
-  桌面端的全部能力（多终端标签、插件/技能市场、LSP、自动化任务等）；`desktopStrings` 中已包含对应中文文案，可在
-  后续版本按需接入。
+  47 套上游主题切换与深色模式、可调分屏 + 多标签终端面板、嵌入式浏览器/本地 HTML 预览面板、自动化计划任务、
+  扩展面板（技能 / 插件 / LSP 检测）与 `load_skill` 技能加载工具），但尚未实现上游完整桌面端的全部能力，主要包括：
+  - **JS/TS 插件仅列出不执行**：插件运行需要 Bun 运行时（Win7 无法运行），扩展面板只显示 `"plugin"` 配置项与
+    `.opencode\plugin` 文件清单；
+  - **LSP 仅做本地检测**：按工作区源码文件扩展名与 `PATH` 检测语言服务器是否安装并展示状态，尚未启动真正的语言
+    服务器客户端会话（补全、诊断、跳转等编辑器能力）；
+  - **自动化仅在应用运行时生效**：调度器运行在主程序消息循环中，关闭应用后不会触发；计划类型支持「每 N 分钟」与
+    「每日 HH:MM」（上游的 cron/事件等计划形式、审批流程未接入）；同一时间只运行一个生成任务，到点遇到生成中会顺延；
+  - **技能来源为本地目录**：扫描工作区与用户主目录的 `.opencode\skills`、`.claude\skills`、`.agents\skills`，不含
+    远程技能市场/在线下载；
+  - 上游桌面端其余高级能力（如工作区文件树查看/编辑、Markdown 预览分栏、内置多引擎浏览器、Office 预览、自动更新、
+    多窗口等）尚未实现。
 - 浏览器面板使用 Windows 7 自带的 IE/MSHTML 内核（`atl.dll` + `Shell.Explorer.2`），不是 Chromium：渲染能力取决于
   本机 IE 版本（Win7 原版为 IE8，升级 IE11 后支持更多现代 CSS/JS）；首次打开会写入当前用户的
   `HKCU\Software\Microsoft\Internet Explorer\Main\FeatureControl\FEATURE_BROWSER_EMULATION` 以启用最新文档模式；
   目录列表页的「双击文件」会交由系统外壳用默认程序打开（可在地址栏直接输入文件名在面板内预览）。
 - 终端面板基于 `cmd.exe` 管道（Windows 7 无 ConPTY），是命令转录式的命令运行器，不是完整的 VT100 交互式终端模拟器
-  （不支持 `vim`/`top` 等全屏交互程序、颜色转义序列与 Tab 补全）。
+  （不支持 `vim`/`top` 等全屏交互程序、颜色转义序列与 Tab 补全）；多标签各自独立执行一条命令，标签仅在本次运行内保留。
 - 发布包同时提供正式安装程序 `opencode-win7-setup.exe` 与便携版；安装程序未做数字签名，从网络共享/互联网下载运行时
   Windows 会显示「无法验证发布者」安全提示，这是未签名程序的正常现象。
 - 同一时间只允许一个生成任务运行；生成过程中可以切换会话，但新提问需等待当前生成结束。

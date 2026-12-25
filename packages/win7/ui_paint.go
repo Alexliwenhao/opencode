@@ -114,7 +114,9 @@ func (a *App) paintTabBar(g *Graphics) {
 		active := (id == "toggle_sessions" && a.panelOpen == "sessions") ||
 			(id == "toggle_panel" && a.panelOpen == "workspace") ||
 			(id == "toggle_terminal" && a.termOpen) ||
-			(id == "toggle_browser" && a.browserOpen)
+			(id == "toggle_browser" && a.browserOpen) ||
+			(id == "toggle_automations" && a.panelOpen == "automations") ||
+			(id == "toggle_extensions" && a.panelOpen == "extensions")
 		if a.hoverID == id || active {
 			g.fillRound(r.x, r.y, r.w, r.h, 7, colLayer2)
 		}
@@ -153,6 +155,19 @@ func (a *App) paintTabBar(g *Graphics) {
 		g.strokeEllipse(cx-3, cy-7, 6, 14, col, 1.1)
 		g.line(cx-7, cy, cx+7, cy, col, 1.1)
 	})
+	// Automations panel toggle (clock glyph).
+	iconBtn("toggle_automations", 172, func(cx, cy float32, col uint32) {
+		g.strokeEllipse(cx-7.2, cy-7.2, 14.4, 14.4, col, 1.5)
+		g.line(cx, cy-3.8, cx, cy, col, 1.5)
+		g.line(cx, cy, cx+3.2, cy+1.8, col, 1.5)
+	})
+	// Extensions panel toggle (skills / plugins / LSP): plug glyph.
+	iconBtn("toggle_extensions", 204, func(cx, cy float32, col uint32) {
+		g.line(cx-3.2, cy-8, cx-3.2, cy-4, col, 1.5)
+		g.line(cx+3.2, cy-8, cx+3.2, cy-4, col, 1.5)
+		g.strokeRound(cx-6.5, cy-4, 13, 8.5, 3, col, 1.5)
+		g.line(cx, cy+4.5, cx, cy+8, col, 1.5)
+	})
 
 	// Right controls: status + settings gear.
 	gearR := rectF{w - 12 - 28, 9, 28, 28}
@@ -179,7 +194,7 @@ func (a *App) paintTabBar(g *Graphics) {
 
 	// Session tabs.
 	tabs := a.tabEntries()
-	x := float32(176)
+	x := float32(240)
 	limit := sx - 26
 	shown := 0
 	for _, t := range tabs {
@@ -670,6 +685,11 @@ func drawToolIcon(g *Graphics, name string, cx, cy float32, col uint32) {
 		g.line(cx-7, cy-4, cx-2, cy, col, 1.8)
 		g.line(cx-2, cy, cx-7, cy+4, col, 1.8)
 		g.line(cx+1, cy+5, cx+7, cy+5, col, 1.8)
+	case "load_skill":
+		g.line(cx-3.2, cy-8, cx-3.2, cy-4, col, 1.6)
+		g.line(cx+3.2, cy-8, cx+3.2, cy-4, col, 1.6)
+		g.strokeRound(cx-6.5, cy-4, 13, 8.5, 3, col, 1.6)
+		g.line(cx, cy+4.5, cx, cy+8, col, 1.6)
 	default:
 		g.fillEllipse(cx-4, cy-4, 8, 8, col)
 	}
@@ -966,6 +986,10 @@ func (a *App) paintPanels(g *Graphics) {
 		a.paintSessionsPanel(g)
 	case "workspace":
 		a.paintWorkspacePanel(g)
+	case "automations":
+		a.paintAutomationsPanel(g)
+	case "extensions":
+		a.paintExtensionsPanel(g)
 	}
 }
 

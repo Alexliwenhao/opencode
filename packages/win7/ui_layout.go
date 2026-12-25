@@ -41,6 +41,8 @@ func toolDisplayName(name string) string {
 		return "写入文件"
 	case "run_command":
 		return "执行命令"
+	case "load_skill":
+		return "加载技能"
 	}
 	return name
 }
@@ -53,6 +55,10 @@ func describeTool(g *Graphics, call ToolCall, res *ToolResult, width float32) to
 		if v, ok := args["path"].(string); ok && v != "" {
 			info.summary = v
 		} else if v, ok := args["command"].(string); ok && v != "" {
+			info.summary = v
+		} else if v, ok := args["name"].(string); ok && v != "" {
+			info.summary = v
+		} else if v, ok := args["skill"].(string); ok && v != "" {
 			info.summary = v
 		}
 	}

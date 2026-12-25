@@ -173,7 +173,10 @@ func (a *App) onMouseMove(x, y int) {
 			setCursorHandle(loadCursor(idcSizeWE))
 		case "new_chat", "session", "delete_session", "settings", "model", "suggestion", "send", "stop", "reasoning",
 			"toggle_sessions", "toggle_panel", "quick_open", "copy_code", "toggle_terminal", "term_close",
-			"toggle_browser", "browser_close", "browser_back", "browser_forward", "browser_reload", "browser_home":
+			"toggle_browser", "browser_close", "browser_back", "browser_forward", "browser_reload", "browser_home",
+			"term_tab", "term_tab_close", "term_new_tab",
+			"toggle_automations", "toggle_extensions", "auto_new", "auto_toggle", "auto_run", "auto_edit", "auto_delete",
+			"ext_skill", "ext_plugin", "ext_lsp", "ext_refresh":
 			setCursorHandle(loadCursor(idcHand))
 		default:
 			setCursorHandle(loadCursor(idcArrow))
@@ -255,8 +258,11 @@ func (a *App) onMouseDown(x, y int) {
 	}
 	// Any click outside an open popover dismisses it (Rune-style overlay panels).
 	if a.panelOpen != "" {
-		inside := r.id == "panel_bg" || r.id == "session" || r.id == "delete_session" || r.id == "new_chat"
-		toggle := r.id == "toggle_sessions" || r.id == "toggle_panel" || r.id == "quick_open"
+		inside := r.id == "panel_bg" || r.id == "session" || r.id == "delete_session" || r.id == "new_chat" ||
+			r.id == "auto_new" || r.id == "auto_toggle" || r.id == "auto_run" || r.id == "auto_edit" || r.id == "auto_delete" ||
+			r.id == "ext_skill" || r.id == "ext_plugin" || r.id == "ext_refresh"
+		toggle := r.id == "toggle_sessions" || r.id == "toggle_panel" || r.id == "quick_open" ||
+			r.id == "toggle_automations" || r.id == "toggle_extensions"
 		if !inside && !toggle {
 			a.panelOpen = ""
 			invalidate(a.hwnd)
@@ -320,6 +326,54 @@ func (a *App) onMouseDown(x, y int) {
 		a.closeTerminal()
 	case "term":
 		a.focusTermEdit()
+	case "term_tab":
+		if idx := atoiSafe(r.arg); idx >= 0 {
+			a.switchTermTab(idx)
+		}
+	case "term_tab_close":
+		if idx := atoiSafe(r.arg); idx >= 0 {
+			a.closeTermTab(idx)
+		}
+	case "term_new_tab":
+		a.addTermTab()
+	case "toggle_automations":
+		if a.panelOpen == "automations" {
+			a.panelOpen = ""
+		} else {
+			a.panelOpen = "automations"
+		}
+		invalidate(a.hwnd)
+	case "toggle_extensions":
+		if a.panelOpen == "extensions" {
+			a.panelOpen = ""
+		} else {
+			a.panelOpen = "extensions"
+			a.refreshExtensions()
+		}
+		invalidate(a.hwnd)
+	case "auto_new":
+		a.openAutomationDialog(-1)
+	case "auto_toggle":
+		a.toggleAutomation(r.arg)
+	case "auto_run":
+		a.runAutomationNow(r.arg)
+	case "auto_edit":
+		a.openAutomationDialog(a.automationIndex(r.arg))
+	case "auto_delete":
+		a.deleteAutomation(r.arg)
+	case "ext_skill":
+		a.panelOpen = ""
+		a.focusEdit()
+		if a.editHwnd != 0 {
+			setWindowText(a.editHwnd, "请使用 "+r.arg+" 技能：")
+			// Put the caret after the prefix so typed text appends naturally.
+			n := sendMessage(a.editHwnd, wmGetTextLength, 0, 0)
+			sendMessage(a.editHwnd, 0x00B1, n, n) // EM_SETSEL
+		}
+		a.showToast("已填入技能提示：" + r.arg)
+	case "ext_refresh":
+		a.refreshExtensions()
+		invalidate(a.hwnd)
 	case "toggle_browser":
 		a.toggleBrowser()
 	case "browser_close":
@@ -358,15 +412,15 @@ func (a *App) onWheel(delta int) {
 		return
 	}
 	steps := float32(delta) / 120.0
-	if a.termOpen && (a.splitRect().contains(a.mouseX, a.mouseY) || a.termEditFocus) {
-		a.termScroll -= steps * 54
-		if a.termScroll < 0 {
-			a.termScroll = 0
+	if t := a.activeTerm(); a.termOpen && t != nil && (a.splitRect().contains(a.mouseX, a.mouseY) || a.termEditFocus) {
+		t.scroll -= steps * 54
+		if t.scroll < 0 {
+			t.scroll = 0
 		}
-		if a.termScroll > a.termScrollMax {
-			a.termScroll = a.termScrollMax
+		if t.scroll > t.scrollMax {
+			t.scroll = t.scrollMax
 		}
-		a.termFollow = a.termScroll >= a.termScrollMax-2
+		t.follow = t.scroll >= t.scrollMax-2
 		invalidate(a.hwnd)
 		return
 	}
@@ -407,6 +461,10 @@ func (a *App) onTimer() {
 		if a.browserPoll%10 == 0 {
 			a.syncBrowserLocation()
 		}
+	}
+	a.automationTick++
+	if a.automationTick%20 == 0 {
+		a.tickAutomations()
 	}
 	if a.toast != "" && time.Now().After(a.toastUntil) {
 		a.toast = ""

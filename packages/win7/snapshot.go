@@ -73,10 +73,11 @@ func renderSnapshot(path string, width, height int, demo bool, view, theme strin
 			app.termOpen = true
 			app.splitW = 420
 			app.editFocus = false
-			app.termFollow = true
 			app.snapshotTermInput = "go version"
-			app.termDir = "C:\\OpenCode\\workspace\\src"
-			app.termLines = []termLine{
+			t := app.ensureTermTab()
+			t.follow = true
+			t.dir = "C:\\OpenCode\\workspace\\src"
+			t.lines = []termLine{
 				{kind: termKindCmd, text: "go version"},
 				{kind: termKindOut, text: "go version go1.20.14 windows/amd64"},
 				{kind: termKindMeta, text: "退出码 0 · 0.09s"},
@@ -95,6 +96,37 @@ func renderSnapshot(path string, width, height int, demo bool, view, theme strin
 				{kind: termKindOut, text: "util.go"},
 				{kind: termKindMeta, text: "退出码 0 · 0.04s"},
 			}
+			// A second terminal tab showcases the multi-tab strip.
+			t2 := app.newTermTab()
+			t2.follow = true
+			t2.dir = "C:\\OpenCode\\workspace"
+			t2.lines = []termLine{
+				{kind: termKindCmd, text: "dir /b"},
+				{kind: termKindOut, text: "README.md"},
+				{kind: termKindOut, text: "hello.go"},
+				{kind: termKindOut, text: "notes.txt"},
+				{kind: termKindOut, text: "src"},
+				{kind: termKindMeta, text: "退出码 0 · 0.05s"},
+				{kind: termKindCmd, text: "echo hello terminal"},
+				{kind: termKindOut, text: "hello terminal"},
+				{kind: termKindMeta, text: "退出码 0 · 0.06s"},
+			}
+			app.termActive = 0
+		case "automations":
+			app.panelOpen = "automations"
+			app.editFocus = false
+			nowT := time.Now()
+			app.automations = []*Automation{
+				{ID: "auto_demo1", Name: "每日项目巡检", Prompt: "请汇总工作区中的改动并运行测试。", DailyAt: "09:30", Enabled: true,
+					NextRun: autoComputeNext(&Automation{DailyAt: "09:30"}, nowT), LastRun: nowT.Add(-20 * time.Hour).UnixMilli(), RunCount: 12, LastNote: "已发送提示"},
+				{ID: "auto_demo2", Name: "每 30 分钟检查构建", Prompt: "运行 go vet ./... 并汇报错误。", EveryMin: 30, Enabled: true,
+					NextRun: nowT.Add(17 * time.Minute).UnixMilli(), LastRun: nowT.Add(-13 * time.Minute).UnixMilli(), RunCount: 4, LastNote: "已发送提示"},
+				{ID: "auto_demo3", Name: "每周依赖审计", Prompt: "检查依赖清单并总结过期的依赖。", DailyAt: "18:00", Enabled: false},
+			}
+		case "extensions":
+			app.panelOpen = "extensions"
+			app.editFocus = false
+			app.refreshExtensions()
 		case "browser":
 			app.browserOpen = true
 			app.splitW = 480

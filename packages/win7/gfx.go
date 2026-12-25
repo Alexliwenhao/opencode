@@ -451,6 +451,24 @@ func itoa(n int) string {
 	return string(buf[i:])
 }
 
+// atoiSafe parses a decimal integer, returning -1 when s is not a valid number.
+func atoiSafe(s string) int {
+	if s == "" {
+		return -1
+	}
+	n := 0
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return -1
+		}
+		n = n*10 + int(r-'0')
+		if n > 1<<30 {
+			return -1
+		}
+	}
+	return n
+}
+
 // DIB is an off-screen 32-bit top-down bitmap that can be drawn into and read
 // back as an image (used for double buffering and for --snapshot).
 type DIB struct {

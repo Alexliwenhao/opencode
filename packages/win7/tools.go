@@ -196,6 +196,40 @@ func executeTool(ctx context.Context, app *App, call ToolCall) ToolResult {
 			res.Content = fmt.Sprintf("exit_code: %d\n(no output)", exitCode)
 		}
 		return res
+	case "load_skill":
+		var args struct {
+			Name string `json:"name"`
+		}
+		if err := json.Unmarshal([]byte(call.Arguments), &args); err != nil {
+			res.Error, res.Content = true, "参数不是有效的 JSON: "+err.Error()
+			return res
+		}
+		sk, ok := findSkill(ws, args.Name)
+		if !ok {
+			var names []string
+			for _, s := range discoverSkills(ws) {
+				names = append(names, s.Name)
+			}
+			msg := "未找到技能: " + args.Name
+			if len(names) > 0 {
+				msg += "。可用技能: " + strings.Join(names, ", ")
+			} else {
+				msg += "。工作区和用户目录中都没有发现技能（.opencode/skills/<名称>/SKILL.md）。"
+			}
+			res.Error, res.Content = true, msg
+			return res
+		}
+		raw, err := os.ReadFile(sk.Path)
+		if err != nil {
+			res.Error, res.Content = true, "无法读取技能文件: "+err.Error()
+			return res
+		}
+		text := string(raw)
+		if len(text) > maxToolOutput {
+			text = text[:maxToolOutput] + "\n... (truncated)"
+		}
+		res.Content = text
+		return res
 	default:
 		res.Error, res.Content = true, "未知工具: "+call.Name
 		return res

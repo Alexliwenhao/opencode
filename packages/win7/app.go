@@ -67,7 +67,7 @@ type App struct {
 	toastUntil    time.Time
 	panelOpen     string // "", "sessions" or "workspace" (Rune-style popover panels)
 
-	// Terminal split pane (right-hand side panel, resizable).
+	// Terminal split pane (right-hand side panel, resizable, multi-tab).
 	termOpen          bool
 	splitW            float32
 	dragSplit         bool
@@ -77,14 +77,9 @@ type App struct {
 	termEditHwnd      uintptr
 	termEditFocus     bool
 	termMu            sync.Mutex
-	termLines         []termLine
-	termBusy          bool
-	termHist          []string
-	termHistIdx       int
-	termDir           string
-	termScroll        float32
-	termScrollMax     float32
-	termFollow        bool
+	terms             []*termTab
+	termActive        int
+	termSeq           int
 	snapshotTermInput string
 
 	// Embedded browser pane (right-hand split pane hosting the system IE/ATL
@@ -102,6 +97,14 @@ type App struct {
 	browserPlacedRect    rectF
 	browserPoll          int
 	snapshotBrowserInput string
+
+	// Automations (scheduled prompts) and the extensions/skills/LSP inventory.
+	automations    []*Automation
+	automationTick int
+	extSkills      []skillInfo
+	extPlugins     []pluginInfo
+	extLSP         []lspInfo
+	extScanned     bool
 }
 
 func newApp(cfg Config) *App {
@@ -111,6 +114,7 @@ func newApp(cfg Config) *App {
 		layoutCache:   map[string]*msgLayout{},
 	}
 	a.loadStore()
+	a.loadAutomations()
 	a.ensureActiveLocked()
 	return a
 }
