@@ -20,20 +20,25 @@ type fieldSpec struct {
 }
 
 type SettingsWindow struct {
-	parent   uintptr
-	hwnd     uintptr
-	app      *App
-	edits    []uintptr
-	regions  []hitRegion
-	hoverID  string
-	status   string
-	statusOK bool
-	statusAt time.Time
-	testing  bool
-	width    int
-	height   int
-	dib      *DIB
-	dirty    int
+	parent    uintptr
+	hwnd      uintptr
+	app       *App
+	edits     []uintptr
+	regions   []hitRegion
+	hoverID   string
+	status    string
+	statusOK  bool
+	statusAt  time.Time
+	testing   bool
+	width     int
+	height    int
+	dib       *DIB
+	dirty     int
+	themeID   string
+	dark      bool
+	origTheme string
+	origDark  bool
+	saved     bool
 }
 
 var settingsWndProcPtr = syscall.NewCallback(settingsWndProc)
@@ -42,7 +47,13 @@ func (a *App) openSettings() {
 	if a.hwnd == 0 {
 		return
 	}
-	d := &SettingsWindow{parent: a.hwnd, app: a, width: 680, height: 700}
+	src := a.snapshotConfig()
+	themeID := src.Theme
+	if desktopThemeIndex(themeID) == 0 && themeID != desktopThemeDefs[0].ID {
+		themeID = desktopThemeDefs[0].ID
+	}
+	d := &SettingsWindow{parent: a.hwnd, app: a, width: 680, height: 748,
+		themeID: themeID, dark: src.DarkMode, origTheme: src.Theme, origDark: src.DarkMode}
 	dialogRef = d
 	registerClass("OpenCodeWin7Settings", settingsWndProcPtr, loadCursor(idcArrow))
 	style := uintptr(wsOverlappedWindow &^ 0x00030000)        // no min/max boxes: WS_CAPTION|WS_SYSMENU|WS_VISIBLE...
@@ -90,8 +101,13 @@ func (a *App) openSettings() {
 	if dialogRef == d {
 		dialogRef = nil
 	}
+	if !d.saved {
+		// Cancelled / closed: restore the theme that was active before previewing.
+		applyDesktopTheme(d.origTheme, d.origDark)
+	}
 	enableWindow(a.hwnd, true)
 	setForeground(a.hwnd)
+	invalidate(a.hwnd)
 	if a.editHwnd != 0 {
 		a.focusEdit()
 	}
@@ -173,6 +189,66 @@ func (d *SettingsWindow) paint(hdc uintptr) {
 			top += 28 + 26 + 16
 		}
 	}
+	// Appearance row: bundled themes.json picker + dark-mode toggle (live preview).
+	rowY := float32(524)
+	g.text(font(uiFamily(), 12, 1), "外观", 32, rowY+8, 52, 18, colInk, 0, false)
+	idx := desktopThemeIndex(d.themeID)
+	if idx < 0 || idx >= len(desktopThemeDefs) {
+		idx = 0
+	}
+	def := desktopThemeDefs[idx]
+	themeR := rectF{88, rowY, 326, 32}
+	tbg := colLayer1
+	if d.hoverID == "theme" {
+		tbg = colLayer2
+	}
+	g.fillRound(themeR.x, themeR.y, themeR.w, themeR.h, 8, tbg)
+	g.strokeRound(themeR.x+0.5, themeR.y+0.5, themeR.w-1, themeR.h-1, 8, colLine, 1)
+	// small theme swatch dots (accent, surface, text)
+	for i, sw := range []uint32{def.OverlayLight["background-bg-accent"], def.OverlayLight["surface-raised-stronger-non-alpha"], def.OverlayLight["text-strong"]} {
+		if sw == 0 {
+			switch i {
+			case 0:
+				sw = dtheme("background-bg-accent")
+			case 1:
+				sw = colSurface
+			default:
+				sw = colInk
+			}
+		}
+		g.fillEllipse(themeR.x+12+float32(i)*11, themeR.y+11, 9, 9, sw)
+		g.strokeEllipse(themeR.x+12+float32(i)*11, themeR.y+11, 9, 9, colLine, 1)
+	}
+	g.text(font(uiFamily(), 12, 0), def.Name+"  ("+def.ID+")", themeR.x+50, themeR.y+7, themeR.w-86, 18, colInk, 0, true)
+	g.text(font(uiFamily(), 12, 1), itoa(idx+1)+"/"+itoa(len(desktopThemeDefs))+" ›", themeR.x+themeR.w-62, themeR.y+7, 54, 18, colMuted, 2, false)
+	d.regions = append(d.regions, hitRegion{id: "theme", rect: themeR})
+
+	darkR := rectF{426, rowY, 140, 32}
+	dbg := colLayer1
+	dcol := colInk
+	if d.dark {
+		dbg = colSubmit
+		dcol = colSubmitText
+	} else if d.hoverID == "dark" {
+		dbg = colLayer2
+	}
+	g.fillRound(darkR.x, darkR.y, darkR.w, darkR.h, 8, dbg)
+	if !d.dark {
+		g.strokeRound(darkR.x+0.5, darkR.y+0.5, darkR.w-1, darkR.h-1, 8, colLine, 1)
+	}
+	// toggle track
+	tx := darkR.x + 12
+	g.fillRound(tx, darkR.y+9, 26, 14, 7, withAlpha(dcol, 60))
+	knobX := tx + 2
+	if d.dark {
+		knobX = tx + 14
+	}
+	g.fillEllipse(knobX, darkR.y+11, 10, 10, dcol)
+	g.text(font(uiFamily(), 12, 0), "深色模式", darkR.x+48, darkR.y+7, 80, 18, dcol, 0, false)
+	d.regions = append(d.regions, hitRegion{id: "dark", rect: darkR})
+
+	g.text(font(uiFamily(), 11, 0), "主题与浅色/深色取自上游 themes.json（共 "+itoa(len(desktopThemeDefs))+" 套），点击即可实时预览，保存后写入配置", 88, rowY+39, w-120, 16, colFaint, 0, true)
+
 	// footer buttons
 	btnY := h - 54
 	// status text above buttons
@@ -206,7 +282,7 @@ func (d *SettingsWindow) paint(hdc uintptr) {
 			bg = colSubmit
 			col = colSubmitText
 			if d.hoverID == b.id {
-				bg = 0xFF3A3A3A
+				bg = colSubmitHover
 			}
 		} else if d.hoverID == b.id {
 			bg = colLayer1
@@ -254,11 +330,14 @@ func (d *SettingsWindow) save() {
 		Temperature:  d.app.snapshotConfig().Temperature,
 		MaxTokens:    d.app.snapshotConfig().MaxTokens,
 		AutoApprove:  d.app.snapshotConfig().AutoApprove,
+		Theme:        d.themeID,
+		DarkMode:     d.dark,
 	}
 	if cfg.Temperature <= 0 {
 		cfg.Temperature = 0.3
 	}
 	fillConfigDefaults(&cfg)
+	applyDesktopTheme(cfg.Theme, cfg.DarkMode)
 	d.app.mu.Lock()
 	d.app.cfg = cfg
 	d.app.mu.Unlock()
@@ -269,7 +348,28 @@ func (d *SettingsWindow) save() {
 		return
 	}
 	d.app.invalidateCache()
+	d.saved = true
 	d.close()
+}
+
+func (d *SettingsWindow) cycleTheme() {
+	idx := desktopThemeIndex(d.themeID)
+	idx = (idx + 1) % len(desktopThemeDefs)
+	d.themeID = desktopThemeDefs[idx].ID
+	applyDesktopTheme(d.themeID, d.dark)
+	invalidate(d.hwnd)
+	if d.app != nil && d.app.hwnd != 0 {
+		invalidate(d.app.hwnd)
+	}
+}
+
+func (d *SettingsWindow) toggleDark() {
+	d.dark = !d.dark
+	applyDesktopTheme(d.themeID, d.dark)
+	invalidate(d.hwnd)
+	if d.app != nil && d.app.hwnd != 0 {
+		invalidate(d.app.hwnd)
+	}
 }
 
 func (d *SettingsWindow) test() {
@@ -381,6 +481,10 @@ func settingsWndProc(hwnd, msg, wparam, lparam uintptr) uintptr {
 						d.save()
 					case "cancel":
 						d.close()
+					case "theme":
+						d.cycleTheme()
+					case "dark":
+						d.toggleDark()
 					}
 					break
 				}

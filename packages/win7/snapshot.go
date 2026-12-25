@@ -13,7 +13,7 @@ import (
 
 // renderSnapshot draws the real UI off-screen and saves it as a PNG. It is used
 // for visual regression checks in CI and for previewing without a display.
-func renderSnapshot(path string, width, height int, demo bool, view string) error {
+func renderSnapshot(path string, width, height int, demo bool, view, theme string, dark bool) error {
 	setProcessDPIAware()
 	gfxStart()
 	cfg := LoadConfig()
@@ -22,6 +22,13 @@ func renderSnapshot(path string, width, height int, demo bool, view string) erro
 		cfg.BaseURL = "http://192.168.31.3:8080/v1"
 		cfg.Workspace = "D:\\myProject\\opencode-win7"
 	}
+	if theme == "" {
+		theme = cfg.Theme
+		if cfg.DarkMode {
+			dark = true
+		}
+	}
+	applyDesktopTheme(theme, dark)
 	if width < 920 {
 		width = 920
 	}

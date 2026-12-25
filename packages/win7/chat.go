@@ -35,6 +35,8 @@ type Config struct {
 	Temperature  float64 `json:"temperature"`
 	MaxTokens    int     `json:"maxTokens"`
 	AutoApprove  bool    `json:"autoApproveTools"`
+	Theme        string  `json:"theme"`    // bundled themes.json id, e.g. "oc-2"
+	DarkMode     bool    `json:"darkMode"` // OpenCode desktop light/dark appearance
 }
 
 type ToolCall struct {
@@ -103,8 +105,8 @@ func dataDir() string {
 	return dir
 }
 
-func configPath() string  { return filepath.Join(dataDir(), "config.json") }
-func storePath() string   { return filepath.Join(dataDir(), "sessions.json") }
+func configPath() string { return filepath.Join(dataDir(), "config.json") }
+func storePath() string  { return filepath.Join(dataDir(), "sessions.json") }
 
 func defaultSystemPrompt() string {
 	return "You are OpenCode, an AI coding agent running inside OpenCode Win7 Edition, a native desktop app on Windows 7.\n" +
@@ -123,6 +125,8 @@ func defaultConfig() Config {
 		Temperature:  0.3,
 		MaxTokens:    0,
 		AutoApprove:  false,
+		Theme:        "oc-2",
+		DarkMode:     false,
 	}
 }
 
@@ -162,6 +166,9 @@ func fillConfigDefaults(cfg *Config) {
 	}
 	if strings.TrimSpace(cfg.SystemPrompt) == "" {
 		cfg.SystemPrompt = defaultSystemPrompt()
+	}
+	if strings.TrimSpace(cfg.Theme) == "" || desktopThemeIndex(cfg.Theme) == 0 && cfg.Theme != desktopThemeDefs[0].ID {
+		cfg.Theme = desktopThemeDefs[0].ID
 	}
 }
 
@@ -262,7 +269,7 @@ type wireFunction struct {
 }
 
 type wireTool struct {
-	Type     string          `json:"type"`
+	Type     string         `json:"type"`
 	Function wireToolSchema `json:"function"`
 }
 

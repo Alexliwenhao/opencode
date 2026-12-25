@@ -19,9 +19,14 @@ gdiplus.dll, KERNEL32.dll, msvcrt.dll
 `anomalyco/rune` 自绘引擎，使用 DX12 / Vulkan / WebGPU，且是 Bun/TypeScript `opencode` 服务端的客户端，
 官方要求 Windows 10 1803+。在当前环境实测无法在 Windows 7 上直接编译运行：
 
-- `rustc 1.96.0` 编译的 Hello World 在 Win7 虚拟机启动即报
+- `rustc 1.96.0`（msvc 目标）编译的 Hello World 在 Win7 虚拟机启动即报
   `api-ms-win-core-synch-l1-2-0.dll is missing`（Rust 1.78+ 最低要求 Win10）——见
   `docs/screenshot-vm-win7-rust-error.png`；
+- 同一 Hello World 改用 `x86_64-pc-windows-gnu` 目标（rustc 1.96.0）编译后在 Win7 报
+  `The procedure entry point GetSystemTimePreciseAsFileTime could not be located in the dynamic link library KERNEL32.dll`
+  ——见 `docs/screenshot-vm-win7-rust-gnu-error.png`；改用老工具链 `rustc 1.70.0`（msvc）则因缺少
+  `VCRUNTIME140.dll` 无法启动（`docs/screenshot-vm-win7-rust170-error.png`），而 `packages/desktop`
+  使用 edition 2024（需要 Rust ≥ 1.85），老工具链无法编译它；
 - 本机 rustup 没有 Win7 目标；上游依赖 `ucrtbase`、`d3d12.dll`/`dwmapi.dll` 的 Win10 API、
   raw-dylib 导入与 AF_UNIX；服务端 `opencode` 需要 Bun（Win10+）。
 
@@ -30,7 +35,7 @@ gdiplus.dll, KERNEL32.dll, msvcrt.dll
 
 | 上游源码资源（`packages/desktop/`） | Win7 客户端中的用途 |
 | --- | --- |
-| `apps/desktop/assets/theme.json`、`themes.json`（默认主题 `oc-2`） | `scripts/gen_from_desktop.py` 解析调色板与 107 个浅色/深色语义色 token，生成 `desktop_theme_gen.go`；所有颜色按语义 token 取名（`background-bg-base`、`text-strong`、`surface-raised-stronger-non-alpha`、`syntax-*`、`state-fg-*` 等） |
+| `apps/desktop/assets/theme.json`、`themes.json`（内置 **47 套主题**，默认 `oc-2`） | `scripts/gen_from_desktop.py` 解析调色板、基础语义色（82×2）与全部 47 套主题的浅色/深色覆盖层（含 `oc-2` 107×2 token），生成 `desktop_theme_gen.go`；运行时按上游叠加规则（`theme.json` 基础 token + 主题覆盖层）切换主题与深浅色，所有颜色按语义 token 取名（`background-bg-base`、`text-strong`、`surface-raised-stronger-non-alpha`、`syntax-*`、`state-fg-*`、`border-*` 等） |
 | `apps/desktop/assets/fonts/InterVariable.ttf` | `go:embed` 内嵌，运行时解出并通过 GDI+ 私有字体集合注册，界面全部使用 Inter |
 | `apps/desktop/assets/fonts/CommitMono-400/700-Regular.otf` | 内嵌并注册为等宽字体（代码块、行内代码、工具参数/输出）；上游 OpenMono.ttf 被 Win7 GDI+ 拒绝加载，故用同目录的 CommitMono |
 | `apps/desktop/assets/icon-prod/icon.png`、`icon.ico` | 欢迎页应用图标（GDI+ 图片绘制）与 exe/窗口图标（windres 编译进资源） |
@@ -58,18 +63,44 @@ gdiplus.dll, KERNEL32.dll, msvcrt.dll
   （`autoApproveTools: true` 可免确认）；所有路径限制在配置的工作目录内。
 - **会话管理**：保存到 `%APPDATA%\OpenCodeWin7\sessions.json`，支持新建、切换、删除、自动起标题、按时间排序；
   标签栏按最近使用排列并始终显示当前会话。
-- **设置窗口**（`Ctrl+,`、`Ctrl+O` 或右上角齿轮 / 模型胶囊）：浅色设置面板，包含 API 地址、API Key、模型名称、
+- **设置窗口**（`Ctrl+,`、`Ctrl+O` 或右上角齿轮 / 模型胶囊）：设置面板，包含 API 地址、API Key、模型名称、
   HTTP 代理、工作目录、系统提示词，以及「测试连接」（请求 `/models` 并探测当前模型）、「取消」「保存设置」。
+- **主题切换与深色模式**：设置窗口底部「外观」一栏可循环切换上游 `themes.json` 的全部 47 套主题（OpenCode `oc-2`、
+  Alabaster、Catppuccin、Dracula、Tokyo Night、GitHub、Gruvbox 等）并开关深色模式，点击即时预览，保存后写入
+  `config.json` 的 `theme` / `darkMode` 字段并在重启后保持；原生输入框（Composer、设置字段）同步切换底色与文字色。
 - **自动导入配置**：首次启动时尝试读取本机已有的 OpenCode 配置（`%USERPROFILE%\.config\opencode\opencode.jsonc` /
   `opencode.json`）中的第一个 OpenAI 兼容 provider。
 - **快捷键**：`Enter` 发送、`Shift+Enter` 换行、`Ctrl+N` 新建会话、`Ctrl+,` / `Ctrl+O` 打开设置、`Esc` 关闭面板/停止生成；
   鼠标滚轮与滚动条拖动滚动对话。
-- **离屏预览**：`opencode-win7.exe -snapshot out.png [-demo] [-snapshot-view welcome|sessions|workspace|reasoning|streaming]`
-  可在无显示器的情况下把真实界面渲染成 PNG（用于视觉回归测试与截图）。
+- **离屏预览**：`opencode-win7.exe -snapshot out.png [-demo] [-snapshot-view welcome|sessions|workspace|reasoning|streaming] [-theme <id>] [-dark]`
+  可在无显示器的情况下把真实界面渲染成 PNG（用于视觉回归测试与截图，`-theme` / `-dark` 可预览任意上游主题与深色模式）。
+
+## 安装程序（推荐）
+
+在 Windows 7 SP1 x64 上双击 `opencode-win7-setup.exe`（单文件，内嵌程序主体，无需联网）：
+
+1. 弹出确认框「将 OpenCode for Windows 7 2.6.7-win7.1 安装到：`%LOCALAPPDATA%\Programs\OpenCodeWin7`」→ 点击 **Yes**；
+2. 自动写入 `opencode-win7.exe`、`uninstall.exe`、`README.md`、`config.example.json`，创建**桌面快捷方式** `OpenCode Win7`、
+   **开始菜单快捷方式**（`OpenCode Win7` 与 `卸载 OpenCode Win7`），并注册卸载项
+   `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenCodeWin7`（无需管理员权限，保留用户配置 `%APPDATA%\OpenCodeWin7`）；
+3. 弹出「安装完成！… 是否立即启动 OpenCode for Windows 7？」→ 点击 **Yes** 即可从安装目录启动。
+
+卸载：开始菜单「卸载 OpenCode Win7」、控制面板「程序和功能」中的 OpenCode for Windows 7，或运行
+`"%LOCALAPPDATA%\Programs\OpenCodeWin7\uninstall.exe" --uninstall`。卸载会结束正在运行的进程、删除程序文件、快捷方式和注册表项；
+`uninstall.exe` 在确认框关闭后自动删除自身与空目录，配置与会话记录仍保留在 `%APPDATA%\OpenCodeWin7`。
+
+命令行（便于自动化/静默部署）：
+
+```
+opencode-win7-setup.exe [--silent] [--dir <安装目录>]        # 静默安装，无对话框、不自动启动
+uninstall.exe --uninstall [--silent]                         # 静默卸载
+```
+
+也可以不使用安装程序，直接运行便携版 `opencode-win7.exe`（免安装）。
 
 ## 快速开始（在 Windows 7 上）
 
-1. 把 `opencode-win7.exe` 复制到 Windows 7 SP1 x64 机器上，双击运行（免安装）。
+1. 运行 `opencode-win7-setup.exe` 安装（见上）或直接双击便携版 `opencode-win7.exe`。
 2. 首次运行：若本机存在 OpenCode 配置会自动导入；否则点击右上角齿轮（或按 `Ctrl+,`），填写 API 地址 / API Key /
    模型名称，点击 **测试连接** 确认，再点 **保存设置**。
 3. 在底部输入框提问，按 `Enter` 发送。也可以直接点击欢迎页的「探索工作区」卡片验证工具调用。
@@ -86,6 +117,8 @@ gdiplus.dll, KERNEL32.dll, msvcrt.dll
 | `systemPrompt` | 系统提示词 |
 | `temperature` / `maxTokens` | 采样参数（`maxTokens` 为 0 表示不传） |
 | `autoApproveTools` | 为 `true` 时 `write_file` / `run_command` 不再弹窗确认 |
+| `theme` | 上游 `themes.json` 主题 id，例如 `oc-2`、`catppuccin`、`tokyonight` |
+| `darkMode` | `true` 时使用所选主题的深色外观（OpenCode Desktop 的 light/dark 切换） |
 
 运行时会在 `%LOCALAPPDATA%\OpenCodeWin7\desktop-assets\` 解出内嵌的 Inter/CommitMono 字体与图标供 GDI+ 加载。
 环境变量（便于自动化测试）：`OPENCODE_WIN7_HOME` 可覆盖数据目录；首次运行还支持 `OPENCODE_WIN7_BASE_URL`、
@@ -107,8 +140,13 @@ $env:PATH   = "$env:GOROOT\bin;D:\MinGW\mingw64\bin;$env:PATH"
 ```
 
 `build.ps1` 先用 `windres` 把 `win7.rc`（应用图标、清单、版本信息）编译为 `win7.syso`，再执行
-`go build -trimpath -ldflags "-H=windowsgui -s -w"` 生成 `dist\opencode-win7.exe`（约 7.6 MB），并检查导入的 DLL
-是否都在 Windows 7 自带范围内。`scripts/package.ps1` 再组装便携 zip（exe、中文说明、示例配置、截图、SHA256SUMS）。
+`go build -trimpath -ldflags "-H=windowsgui -s -w"` 生成 `dist\opencode-win7.exe`（约 7.7 MB），并检查导入的 DLL
+是否都在 Windows 7 自带范围内。`scripts/build-installer.ps1` 把 `opencode-win7.exe`、`README.zh.md`、`config.example.json`
+暂存为 `installer\payload\`，用 `go:embed` 内嵌进 `installer\main.go`（Go 1.20，`CGO_ENABLED=0`，仅导入 `kernel32.dll`）
+并编译 `installer\win7.rc`（图标/版本信息/清单）生成 `dist\opencode-win7-setup.exe`（约 9.3 MB）。
+`scripts/package.ps1` 依次调用二者并组装发布 zip：`opencode-win7.exe`、`opencode-win7-setup.exe`、中文说明 `README.md`、
+`config.example.json`、`docs\` 截图、`SHA256SUMS.txt`（含 exe 与 setup exe 两行哈希）；同时在 `dist\release\` 输出独立安装程序
+`opencode-win7-setup-<版本>-x64.exe`。
 
 ## 在 Windows 7 虚拟机中验证（Docker + VNC）
 
@@ -126,8 +164,26 @@ $env:PATH   = "$env:GOROOT\bin;D:\MinGW\mingw64\bin;$env:PATH"
 - 在输入框键入 `Reply with exactly: WIN7_EDIT_OK` 回车，得到回复 `WIN7_EDIT_OK`（输入框占位文案与输入文本不再重叠）；
 - 悬停会话标签出现 `×`，点击可关闭该会话；点击其他标签可切换会话；
 - 点击代码块右上角复制按钮，弹出提示「已复制代码」；
-- 点击齿轮打开设置（浅色面板），「测试连接」提示
-  `连接成功: deepseek-v4-flash（服务端列出 8 个模型）`，点击「保存设置」后返回会话界面。
+- 点击齿轮打开设置，「测试连接」提示
+  `连接成功: deepseek-v4-flash（服务端列出 8 个模型）`，点击「保存设置」后返回会话界面；
+- 在设置「外观」一栏连续点击主题按钮切到 `catppuccin-frappe` 并打开「深色模式」：设置面板实时预览为深色；
+  点击「保存设置」后主窗口、原生输入框、代码块与工具卡片整体切换为 Catppuccin Frappe 深色主题；
+  重启虚拟机后再次启动，应用仍以该深色主题打开（`theme` / `darkMode` 已持久化到 `config.json`）。
+
+安装程序在同一台 Win7 虚拟机中实测通过：
+
+- 运行 `opencode-win7-setup.exe` → 中文确认框显示安装目录 `C:\Users\Docker\AppData\Local\Programs\OpenCodeWin7`；
+- 点击 Yes → 「安装完成！」对话框，桌面立即出现带 OpenCode 图标的 `OpenCode Win7` 快捷方式；
+- 点击 Yes 启动：应用从安装目录运行，恢复上次会话并保持已保存的深色 Catppuccin Frappe 主题；
+- 安装目录文件：`opencode-win7.exe`（7,714,304 B）、`uninstall.exe`（9,280,000 B）、`README.md`、`config.example.json`；
+  桌面快捷方式 `OpenCode Win7.lnk`；开始菜单 `OpenCode Win7.lnk` 与 `卸载 OpenCode Win7.lnk`；
+  注册表 `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenCodeWin7` 含 `DisplayName`、`DisplayVersion`、
+  `Publisher`、`InstallLocation`、`DisplayIcon`、`UninstallString`、`QuietUninstallString`、`NoModify`、`NoRepair`、`EstimatedSize`；
+- 通过桌面快捷方式启动成功（`wmic` 显示进程路径为安装目录下的 `opencode-win7.exe`）；
+- 运行 `uninstall.exe --uninstall` → 中文确认框（说明保留 `%APPDATA%\OpenCodeWin7`）→ Yes → 「卸载完成。」对话框；
+  卸载后复查：安装目录（含 `uninstall.exe` 自身）已删除、注册表项已删除、桌面与开始菜单快捷方式已删除、
+  进程已结束，而 `%APPDATA%\OpenCodeWin7\config.json`（含 `"theme": "catppuccin-frappe"`、`"darkMode": true`）
+  与 `sessions.json` 完好保留。
 
 ![Win7 虚拟机：欢迎页](docs/screenshot-vm-win7-rune-welcome.png)
 ![Win7 虚拟机：流式输出与工具卡片](docs/screenshot-vm-win7-rune-streaming.png)
@@ -135,7 +191,18 @@ $env:PATH   = "$env:GOROOT\bin;D:\MinGW\mingw64\bin;$env:PATH"
 ![Win7 虚拟机：会话浮层](docs/screenshot-vm-win7-rune-sessions.png)
 ![Win7 虚拟机：工作区浮层](docs/screenshot-vm-win7-rune-workspace.png)
 ![Win7 虚拟机：复制代码提示](docs/screenshot-vm-win7-rune-copy-toast.png)
-![Rune 风格设置状态（离屏快照）：思考过程展开](docs/screenshot-rune-reasoning.png)
+![Win7 虚拟机：设置外观栏（浅色 oc-2）](docs/screenshot-vm-win7-rune-appearance-light.png)
+![Win7 虚拟机：设置外观栏（Catppuccin Frappe + 深色模式）](docs/screenshot-vm-win7-rune-appearance-dark.png)
+![Win7 虚拟机：保存后主窗口切换为 Catppuccin Frappe 深色主题（重启后仍保持）](docs/screenshot-vm-win7-rune-dark.png)
+![Win7 虚拟机：安装程序确认框](docs/screenshot-vm-win7-install-confirm.png)
+![Win7 虚拟机：安装完成（桌面已出现 OpenCode Win7 快捷方式）](docs/screenshot-vm-win7-install-done.png)
+![Win7 虚拟机：从安装目录启动后的主窗口](docs/screenshot-vm-win7-installed-running.png)
+![Win7 虚拟机：卸载确认框](docs/screenshot-vm-win7-uninstall-confirm.png)
+![Win7 虚拟机：卸载完成](docs/screenshot-vm-win7-uninstall-done.png)
+![离屏快照：oc-2 深色模式](docs/screenshot-rune-dark-oc2.png)
+![离屏快照：Catppuccin 深色](docs/screenshot-rune-theme-catppuccin-dark.png)
+![离屏快照：Tokyo Night 浅色](docs/screenshot-rune-theme-tokyonight.png)
+![离屏快照：思考过程展开](docs/screenshot-rune-reasoning.png)
 
 ## 代码结构
 
@@ -158,7 +225,8 @@ $env:PATH   = "$env:GOROOT\bin;D:\MinGW\mingw64\bin;$env:PATH"
 | `win32.go` | user32 / gdi32 / kernel32 系统调用封装（含剪贴板）。 |
 | `snapshot.go` | 离屏 PNG 渲染与演示状态。 |
 | `win7.rc`、`win7.manifest`、`icon.ico` | 图标（上游 icon-prod/icon.ico）、DPI 感知清单、版本信息资源。 |
-| `build.ps1`、`build.bat`、`scripts/package.ps1` | 构建与打包脚本。 |
+| `installer\main.go`、`installer\go.mod`、`installer\win7.rc` | 自包含安装/卸载程序（Go 1.20，`go:embed all:payload` 内嵌载荷；Win32 MessageBox、IShellLinkW 快捷方式、HKCU 卸载项）。 |
+| `build.ps1`、`build.bat`、`scripts\build-installer.ps1`、`scripts\package.ps1` | 构建、安装程序编译与打包脚本。 |
 | `scripts/run-win7-vm.ps1` | Windows 7 虚拟机 + VNC 辅助脚本（用于验收）。 |
 
 ## 说明与限制
@@ -166,7 +234,9 @@ $env:PATH   = "$env:GOROOT\bin;D:\MinGW\mingw64\bin;$env:PATH"
 - 仅支持 64 位 Windows 7 SP1；界面文字为简体中文。
 - 上游 `packages/desktop` 的 Rust/Rune 源码本身无法在 Win7 上编译运行（见上文证据），本客户端是使用其
   主题、字体、图标、中文文案与界面结构的 **Win7 原生移植层**，Go 源码实现界面与交互。
-- 当前覆盖了原生桌面的核心界面与功能（会话标签、面板、对话/流式/推理/代码/工具卡片、Composer、设置、复制等），
-  但尚未实现上游完整桌面端的全部能力（多窗格分屏、内置浏览器、终端面板、插件/技能市场、LSP、自动化任务、
-  多主题切换、深色模式切换等）；`desktopStrings` 中已包含对应中文文案，可在后续版本按需接入。
+- 当前覆盖了原生桌面的核心界面与功能（会话标签、面板、对话/流式/推理/代码/工具卡片、Composer、设置、复制、
+  47 套上游主题切换与深色模式等），但尚未实现上游完整桌面端的全部能力（多窗格分屏、内置浏览器、终端面板、
+  插件/技能市场、LSP、自动化任务等）；`desktopStrings` 中已包含对应中文文案，可在后续版本按需接入。
+- 发布包同时提供正式安装程序 `opencode-win7-setup.exe` 与便携版；安装程序未做数字签名，从网络共享/互联网下载运行时
+  Windows 会显示「无法验证发布者」安全提示，这是未签名程序的正常现象。
 - 同一时间只允许一个生成任务运行；生成过程中可以切换会话，但新提问需等待当前生成结束。

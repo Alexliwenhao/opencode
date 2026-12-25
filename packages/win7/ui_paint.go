@@ -184,7 +184,7 @@ func (a *App) paintTabBar(g *Graphics) {
 		if bg != 0 {
 			g.fillRound(row.x, row.y, row.w, row.h, 8, bg)
 		}
-		drawBadge(g, row.x+10, row.y+6, 18, 4, sessionBadgeLetter(t.Title), 10.5, colContrast, colSubmitText)
+		drawBadge(g, row.x+10, row.y+6, 18, 4, sessionBadgeLetter(t.Title), 10.5, colInk, colBgBase)
 		tf := font(uiFamily(), 12.5, 0)
 		titleCol := colMuted
 		if t.Active {
@@ -243,7 +243,7 @@ func (a *App) paintMainCard(g *Graphics) {
 		title = "新对话"
 	}
 	// Session header row inside the card.
-	drawBadge(g, card.x+18, card.y+12, 22, 5, sessionBadgeLetter(title), 12, colContrast, colSubmitText)
+	drawBadge(g, card.x+18, card.y+12, 22, 5, sessionBadgeLetter(title), 12, colInk, colBgBase)
 	titleW := card.w - 260
 	g.text(font(uiFamily(), 15, 1), title, card.x+49, card.y+11, titleW, 24, colInk, 0, true)
 
@@ -351,9 +351,9 @@ func (a *App) paintChat(g *Graphics) {
 		if a.scrollMax > 0 {
 			thumbY = track.y + (a.scrollY/a.scrollMax)*(track.h-thumbH)
 		}
-		col := uint32(0xFFD4D4D4)
+		col := colScrollThumb
 		if a.dragScroll {
-			col = 0xFFA3A3A3
+			col = colScrollThumbDrag
 		}
 		g.fillRound(track.x, thumbY, track.w, thumbH, 3, col)
 	}
@@ -375,7 +375,7 @@ func (a *App) paintUserMessage(g *Graphics, m Message, colX, colW, y float32) {
 
 func (a *App) paintAssistantMessage(g *Graphics, m Message, colX, colW, y float32, streaming bool) {
 	// Small dark prompt badge, like the Rune session timeline.
-	drawBadge(g, colX, y, 20, 5, ">", 11, colContrast, colSubmitText)
+	drawBadge(g, colX, y, 20, 5, ">", 11, colInk, colBgBase)
 
 	textX := colX + 30
 	textW := colW - 30
@@ -426,7 +426,7 @@ func (a *App) paintAssistantMessage(g *Graphics, m Message, colX, colW, y float3
 	bodyStart := yCur
 	if m.Error {
 		g.fillRound(textX, bodyStart, textW, l.bodyH, 10, colRedBg)
-		g.strokeRound(textX+0.5, bodyStart+0.5, textW-1, l.bodyH-1, 10, 0xFFF2BBB7, 1)
+		g.strokeRound(textX+0.5, bodyStart+0.5, textW-1, l.bodyH-1, 10, colErrorBorder, 1)
 		fBase := fontForStyle(styleNormal, bodySpec)
 		for i, line := range l.errorLines {
 			ly := bodyStart + 12 + float32(i)*26
@@ -658,7 +658,7 @@ func (a *App) paintToolBlock(g *Graphics, call ToolCall, info toolInfo, x, y, w 
 	g.fillRound(x, y, w, h, 10, colCodeBg)
 	border := colLine
 	if info.isError {
-		border = 0xFFF2BBB7
+		border = colErrorBorder
 	}
 	g.strokeRound(x+0.5, y+0.5, w-1, h-1, 10, border, 1)
 	// icon square
@@ -719,10 +719,10 @@ func (a *App) paintWelcome(g *Graphics, chatR rectF, colX, colW float32) {
 	iconSize := float32(60)
 	iconPath := embeddedIconPath()
 	if iconPath == "" || !g.image(iconPath, cx-iconSize/2, baseY, iconSize, iconSize) {
-		g.fillRound(cx-iconSize/2, baseY, iconSize, iconSize, 15, colContrast)
-		g.line(cx-10, baseY+18, cx-2, baseY+26, colSubmitText, 3)
-		g.line(cx-2, baseY+26, cx-10, baseY+34, colSubmitText, 3)
-		g.line(cx+2, baseY+38, cx+12, baseY+38, colSubmitText, 3)
+		g.fillRound(cx-iconSize/2, baseY, iconSize, iconSize, 15, colInk)
+		g.line(cx-10, baseY+18, cx-2, baseY+26, colBgBase, 3)
+		g.line(cx-2, baseY+26, cx-10, baseY+34, colBgBase, 3)
+		g.line(cx+2, baseY+38, cx+12, baseY+38, colBgBase, 3)
 	}
 	g.text(font(uiFamily(), 26, 1), "OpenCode", cx-300, baseY+72, 600, 36, colInk, 1, false)
 	g.text(font(uiFamily(), 13, 0), "Windows 7 版 · 原生 AI 编程助手", cx-300, baseY+108, 600, 20, colMuted, 1, false)
@@ -734,9 +734,9 @@ func (a *App) paintWelcome(g *Graphics, chatR rectF, colX, colW float32) {
 		bw := float32(560)
 		banner := rectF{cx - bw/2, nextY, bw, 42}
 		g.fillRound(banner.x, banner.y, banner.w, banner.h, 10, colAmberBg)
-		g.strokeRound(banner.x+0.5, banner.y+0.5, banner.w-1, banner.h-1, 10, 0xFFF7E5B5, 1)
+		g.strokeRound(banner.x+0.5, banner.y+0.5, banner.w-1, banner.h-1, 10, colWarnBorder, 1)
 		g.fillEllipse(banner.x+16, banner.y+17, 8, 8, colYellowIcon)
-		g.text(font(uiFamily(), 12.5, 0), "尚未配置模型 API，请先在设置中填写 API 地址、密钥和模型", banner.x+34, banner.y+11, banner.w-150, 20, 0xFF8E7231, 0, false)
+		g.text(font(uiFamily(), 12.5, 0), "尚未配置模型 API，请先在设置中填写 API 地址、密钥和模型", banner.x+34, banner.y+11, banner.w-150, 20, colWarnText, 0, false)
 		btn := rectF{banner.x + banner.w - 102, banner.y + 7, 90, 28}
 		g.fillRound(btn.x, btn.y, btn.w, btn.h, 8, colSubmit)
 		g.text(font(uiFamily(), 12, 1), "打开设置", btn.x, btn.y+5, btn.w, 18, colSubmitText, 1, false)
@@ -886,7 +886,7 @@ func (a *App) paintComposer(g *Graphics) {
 	if streaming {
 		bg := colSubmit
 		if a.hoverID == "stop" {
-			bg = 0xFF3A3A3A
+			bg = colSubmitHover
 		}
 		g.fillRound(sr.x, sr.y, sr.w, sr.h, 8, bg)
 		g.fillRound(cx-5, cy-5, 10, 10, 2, colSubmitText)
@@ -899,7 +899,7 @@ func (a *App) paintComposer(g *Graphics) {
 			bg = colSubmit
 			arrowCol = colSubmitText
 			if a.hoverID == "send" {
-				bg = 0xFF3A3A3A
+				bg = colSubmitHover
 			}
 		}
 		g.fillRound(sr.x, sr.y, sr.w, sr.h, 8, bg)
@@ -932,8 +932,8 @@ func (a *App) paintToast(g *Graphics) {
 	}
 	cx := float32(a.width) / 2
 	y := a.composerRect().y - 46
-	g.fillRound(cx-w/2, y, w, 32, 16, colContrast)
-	g.text(font(uiFamily(), 12, 0), a.toast, cx-w/2+18, y+7, w-36, 18, colSubmitText, 1, false)
+	g.fillRound(cx-w/2, y, w, 32, 16, colInk)
+	g.text(font(uiFamily(), 12, 0), a.toast, cx-w/2+18, y+7, w-36, 18, colBgBase, 1, false)
 }
 
 // --- Rune-style popover panels (sessions list / workspace info) ---------------
@@ -978,7 +978,7 @@ func (a *App) paintSessionsPanel(g *Graphics) {
 			}
 			g.fillRound(row.x, row.y, row.w, row.h, 8, bg)
 		}
-		drawBadge(g, row.x+8, row.y+10, 20, 5, sessionBadgeLetter(t.Title), 11, colContrast, colSubmitText)
+		drawBadge(g, row.x+8, row.y+10, 20, 5, sessionBadgeLetter(t.Title), 11, colInk, colBgBase)
 		tf := font(uiFamily(), 13, 0)
 		if t.Active {
 			tf = font(uiFamily(), 13, 1)

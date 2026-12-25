@@ -3,8 +3,8 @@
 OpenCode's native desktop sources (packages/desktop):
 
   packages/desktop/apps/desktop/assets/theme.json      (OpenCode palette + semantic tokens)
-  packages/desktop/apps/desktop/assets/themes.json     (default theme `oc-2` overrides)
-  packages/desktop/apps/desktop/assets/fonts/          (Inter + OpenMono)
+  packages/desktop/apps/desktop/assets/themes.json     (47 bundled themes; default `oc-2`)
+  packages/desktop/apps/desktop/assets/fonts/          (Inter + CommitMono)
   packages/desktop/apps/desktop/assets/icon-prod/      (application icon and artwork)
   packages/desktop/crates/opencode-i18n/locales/rune/zh.json (Simplified Chinese UI strings)
 
@@ -51,22 +51,30 @@ def resolve(value, palette, merged, depth=0):
         return value
     if value in palette:
         return palette[value]
-    if value in merged and depth < 4:
+    if value in merged and depth < 5:
         return resolve(merged[value], palette, merged, depth + 1)
     return value
+
+
+def emit_map(lines, name, table, indent="\t", key_width=None):
+    if key_width is None:
+        key_width = max([len(k) for k in table] or [0]) + 3
+    lines.append("var %s = map[string]uint32{" % name)
+    for key in sorted(table):
+        lines.append('%s%-*s 0x%08X,' % (indent, key_width, '"' + key + '":', table[key]))
+    lines.append("}")
 
 
 def main():
     theme = load(os.path.join(ASSETS, "theme.json"))
     themes = load(os.path.join(ASSETS, "themes.json"))
     zh = load(ZH)
-    oc2 = next(t for t in themes if t.get("id") == "oc-2")
-
     palette = {k: hex_to_argb(v) for k, v in theme["palette"].items()}
-    tables = {}
-    for mode in ("light", "dark"):
+
+    def merged_tokens(mode, overlay):
         merged = dict(theme[mode])
-        merged.update(oc2.get(mode, {}))
+        if overlay:
+            merged.update(overlay)
         resolved = {}
         for key, raw in merged.items():
             val = resolve(raw, theme["palette"], merged)
@@ -74,7 +82,29 @@ def main():
                 print("warning: unresolved token %s.%s = %r" % (mode, key, raw))
                 continue
             resolved[key] = hex_to_argb(val)
-        tables[mode] = resolved
+        return resolved
+
+    def overlay_tokens(mode, overlay):
+        merged = dict(theme[mode])
+        merged.update(overlay or {})
+        out = {}
+        for key, raw in (overlay or {}).items():
+            val = resolve(raw, theme["palette"], merged)
+            if not isinstance(val, str) or not val.startswith("#"):
+                print("warning: unresolved overlay token %s = %r" % (key, raw))
+                continue
+            out[key] = hex_to_argb(val)
+        return out
+
+    base_tables = {mode: merged_tokens(mode, None) for mode in ("light", "dark")}
+    oc2 = next((t for t in themes if t.get("id") == "oc-2"), {"light": {}, "dark": {}})
+    oc2_tables = {mode: merged_tokens(mode, oc2.get(mode, {})) for mode in ("light", "dark")}
+    theme_defs = []
+    for t in themes:
+        theme_defs.append((t["id"], t["name"], overlay_tokens("light", t.get("light", {})), overlay_tokens("dark", t.get("dark", {}))))
+    if not any(d[0] == "oc-2" for d in theme_defs):
+        print("error: themes.json has no oc-2 entry")
+        return 1
 
     # Assets from the native desktop app.
     os.makedirs(OUT_ASSETS, exist_ok=True)
@@ -93,22 +123,37 @@ def main():
     lines.append("")
     lines.append("package main")
     lines.append("")
-    lines.append("// desktopThemeLight / desktopThemeDark are the resolved semantic tokens of OpenCode's")
-    lines.append("// default native desktop theme (oc-2), keyed by the upstream token names.")
-    lines.append("var desktopThemeLight = map[string]uint32{")
-    for key in sorted(tables["light"]):
-        lines.append('\t%-48s 0x%08X,' % ('"' + key + '":', tables["light"][key]))
-    lines.append("}")
+    lines.append("// desktopBaseLight / desktopBaseDark are theme.json's semantic tokens with palette")
+    lines.append("// references resolved, before any bundled theme overlay.")
+    emit_map(lines, "desktopBaseLight", base_tables["light"])
     lines.append("")
-    lines.append("var desktopThemeDark = map[string]uint32{")
-    for key in sorted(tables["dark"]):
-        lines.append('\t%-48s 0x%08X,' % ('"' + key + '":', tables["dark"][key]))
-    lines.append("}")
+    emit_map(lines, "desktopBaseDark", base_tables["dark"])
+    lines.append("")
+    lines.append("// desktopThemeLight / desktopThemeDark are the resolved tokens of OpenCode's default")
+    lines.append("// native desktop theme (oc-2 = theme.json + themes.json oc-2 overlay).")
+    emit_map(lines, "desktopThemeLight", oc2_tables["light"])
+    lines.append("")
+    emit_map(lines, "desktopThemeDark", oc2_tables["dark"])
     lines.append("")
     lines.append("// desktopPalette is the upstream OpenCode brand palette from theme.json.")
-    lines.append("var desktopPalette = map[string]uint32{")
-    for key in sorted(palette):
-        lines.append('\t%-24s 0x%08X,' % ('"' + key + '":', palette[key]))
+    emit_map(lines, "desktopPalette", palette)
+    lines.append("")
+    lines.append("// desktopThemeDefs lists every bundled theme from themes.json in upstream order, with")
+    lines.append("// its light/dark overlay colours resolved to 0xAARRGGBB.")
+    lines.append("var desktopThemeDefs = []desktopThemeDef{")
+    for tid, name, ol, od in theme_defs:
+        lines.append("\t{")
+        lines.append('\t\tID:   %s,' % json.dumps(tid))
+        lines.append('\t\tName: %s,' % json.dumps(name, ensure_ascii=False))
+        lines.append("\t\tOverlayLight: map[string]uint32{")
+        for key in sorted(ol):
+            lines.append('\t\t\t%s: 0x%08X,' % (json.dumps(key), ol[key]))
+        lines.append("\t\t},")
+        lines.append("\t\tOverlayDark: map[string]uint32{")
+        for key in sorted(od):
+            lines.append('\t\t\t%s: 0x%08X,' % (json.dumps(key), od[key]))
+        lines.append("\t\t},")
+        lines.append("\t},")
     lines.append("}")
     lines.append("")
     lines.append("// desktopStrings are the Simplified Chinese UI strings of the native desktop client")
@@ -123,8 +168,9 @@ def main():
         f.write("\n".join(lines))
 
     print("wrote %s (%d bytes)" % (OUT_GO, os.path.getsize(OUT_GO)))
-    print("light tokens: %d, dark tokens: %d, palette: %d, strings: %d" % (
-        len(tables["light"]), len(tables["dark"]), len(palette), len(zh)))
+    print("base tokens: %d light / %d dark; oc-2 tokens: %d light / %d dark; palette: %d; themes: %d; strings: %d" % (
+        len(base_tables["light"]), len(base_tables["dark"]), len(oc2_tables["light"]), len(oc2_tables["dark"]),
+        len(palette), len(theme_defs), len(zh)))
     print("assets:", ", ".join(sorted(os.listdir(OUT_ASSETS))))
     return 0
 

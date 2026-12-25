@@ -49,11 +49,34 @@ func makeColor(r, g, b uint32) uintptr {
 	return uintptr(r | g<<8 | b<<16)
 }
 
+func colorRefOf(c uint32) uintptr {
+	return makeColor((c>>16)&0xff, (c>>8)&0xff, c&0xff)
+}
+
+var (
+	editBrush      uintptr
+	editBrushColor uint32
+)
+
+// handleEditColors keeps native EDIT children (composer, settings fields) on the
+// active Rune theme surface/text colours so dark mode reads correctly.
 func handleEditColors(hdc uintptr) uintptr {
 	gdi32.NewProc("SetBkMode").Call(hdc, transparent)
-	gdi32.NewProc("SetBkColor").Call(hdc, rgb(255, 255, 255))
-	gdi32.NewProc("SetTextColor").Call(hdc, makeColor(23, 23, 23)) // Rune text-strong #171717
-	return getStockObject(0)                                       // WHITE_BRUSH
+	bg := colSurface
+	gdi32.NewProc("SetBkColor").Call(hdc, colorRefOf(bg))
+	gdi32.NewProc("SetTextColor").Call(hdc, colorRefOf(colInk))
+	if editBrush == 0 || editBrushColor != bg {
+		if editBrush != 0 {
+			gdi32.NewProc("DeleteObject").Call(editBrush)
+		}
+		h, _, _ := gdi32.NewProc("CreateSolidBrush").Call(colorRefOf(bg))
+		editBrush = h
+		editBrushColor = bg
+	}
+	if editBrush != 0 {
+		return editBrush
+	}
+	return getStockObject(0) // WHITE_BRUSH fallback
 }
 
 func (a *App) paintToScreen(hdc uintptr) {
@@ -92,7 +115,7 @@ func paintEditPlaceholder(hwnd uintptr) {
 	)
 	old, _, _ := gdi32.NewProc("SelectObject").Call(hdc, hf)
 	gdi32.NewProc("SetBkMode").Call(hdc, transparent)
-	gdi32.NewProc("SetTextColor").Call(hdc, makeColor(143, 143, 143)) // Rune text-weak #8f8f8f
+	gdi32.NewProc("SetTextColor").Call(hdc, colorRefOf(colFaint)) // Rune text-weak of the active theme
 	text, _ := syscall.UTF16PtrFromString(composerPlaceholder)
 	gdi32.NewProc("TextOutW").Call(hdc, 8, 5, uintptr(unsafe.Pointer(text)), uintptr(len([]rune(composerPlaceholder))))
 	gdi32.NewProc("SelectObject").Call(hdc, old)
@@ -254,6 +277,7 @@ func mainWndProc(hwnd, msg, wparam, lparam uintptr) uintptr {
 func runMain(cfg Config) int {
 	setProcessDPIAware()
 	gfxStart()
+	applyDesktopTheme(cfg.Theme, cfg.DarkMode)
 	app := newApp(cfg)
 	appRef = app
 	app.autoScroll = true

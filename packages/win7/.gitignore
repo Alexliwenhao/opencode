@@ -7,3 +7,7 @@
 
 # Local test fixtures and snapshots generated during development
 /testdata/
+
+# Installer staging outputs
+/installer/payload/
+/installer/uninstall.exe

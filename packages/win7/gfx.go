@@ -21,73 +21,201 @@ import (
 	"unsafe"
 )
 
-// Color helpers use 0xAARRGGBB, matching GDI+ ARGB values. The semantic colors
-// below are resolved at init from OpenCode's native desktop theme (oc-2 light),
-// generated into desktop_theme_gen.go from packages/desktop assets.
+// desktopThemeDef mirrors one entry of packages/desktop/apps/desktop/assets/themes.json
+// with its light/dark overlay colours already resolved to 0xAARRGGBB.
+type desktopThemeDef struct {
+	ID           string
+	Name         string
+	OverlayLight map[string]uint32
+	OverlayDark  map[string]uint32
+}
+
+var (
+	currentTokens    map[string]uint32
+	currentThemeID   = "oc-2"
+	currentThemeName = "OpenCode"
+	currentDark      bool
+)
+
+// dtheme resolves a semantic token name of the active OpenCode desktop theme.
 func dtheme(name string) uint32 {
+	if c, ok := currentTokens[name]; ok {
+		return c
+	}
 	if c, ok := desktopThemeLight[name]; ok {
 		return c
 	}
 	return 0xFF000000
 }
 
+// Color helpers use 0xAARRGGBB, matching GDI+ ARGB values. The semantic colors
+// below are resolved from the active OpenCode desktop theme (generated into
+// desktop_theme_gen.go from packages/desktop assets) and refreshed whenever the
+// user picks another bundled theme or toggles dark mode.
 var (
-	colWhite       uint32 = 0xFFFFFFFF
-	colInk                = dtheme("text-strong")
-	colInkSoft            = dtheme("icon-icon-base")
-	colMuted              = dtheme("text-text-muted")
-	colFaint              = dtheme("text-weak")
-	colLine        uint32 = 0xFFE5E5E5 // border-border-base over white
-	colLineSoft    uint32 = 0xFFEBEBEB // border-border-muted over white
-	colPanel              = dtheme("background-bg-deep")
-	colSidebar            = dtheme("background-bg-deep")
-	colSidebarCard        = dtheme("background-bg-layer-02")
-	colSidebarText        = dtheme("text-strong")
-	colSidebarMute        = dtheme("text-weak")
-	colAccent             = dtheme("background-bg-accent")
-	colAccentSoft         = dtheme("blue-100")
-	colGreen              = dtheme("state-fg-success")
-	colGreenBg            = dtheme("state-bg-success")
-	colRed                = dtheme("state-fg-danger")
-	colRedBg              = dtheme("state-bg-danger")
-	colAmber              = dtheme("state-fg-warning")
-	colAmberBg            = dtheme("state-bg-warning")
-	colCodeBg             = dtheme("background-stronger")
-	colCodeHead           = dtheme("background-bg-layer-01")
-	colCodeText           = dtheme("text-strong")
-	colCodeMuted          = dtheme("text-weak")
-	colReasonBg           = dtheme("background-bg-layer-01")
+	colWhite uint32 = 0xFFFFFFFF
+
+	colInk         uint32
+	colInkSoft     uint32
+	colMuted       uint32
+	colFaint       uint32
+	colLine        uint32
+	colLineSoft    uint32
+	colPanel       uint32
+	colSidebar     uint32
+	colSidebarCard uint32
+	colSidebarText uint32
+	colSidebarMute uint32
+	colAccent      uint32
+	colAccentSoft  uint32
+	colGreen       uint32
+	colGreenBg     uint32
+	colRed         uint32
+	colRedBg       uint32
+	colAmber       uint32
+	colAmberBg     uint32
+	colCodeBg      uint32
+	colCodeHead    uint32
+	colCodeText    uint32
+	colCodeMuted   uint32
+	colReasonBg    uint32
 
 	// Rune desktop surface / chrome tokens.
-	colBgBase              = dtheme("background-bg-base")
-	colBgDeep              = dtheme("background-bg-deep")
-	colSurface             = dtheme("surface-raised-stronger-non-alpha")
-	colLayer1              = dtheme("background-bg-layer-01")
-	colLayer2              = dtheme("background-bg-layer-02")
-	colLayer3              = dtheme("background-bg-layer-03")
-	colHover               = dtheme("surface-raised-base-hover")
-	colContrast            = dtheme("background-bg-contrast")
-	colSubmit              = dtheme("background-bg-icon-button-contrast")
-	colSubmitText          = dtheme("text-text-inverse")
-	colFocus               = dtheme("border-border-focus")
-	colBorderStrong uint32 = 0xFFCCCCCC // border-border-strong over white
-	colIconMuted           = dtheme("icon-icon-muted")
-	colIconFaint           = dtheme("icon-icon-faint")
-	colBlueBg              = dtheme("state-bg-info")
-	colBlueFg              = dtheme("state-fg-info")
-	colYellowIcon          = dtheme("icon-warning-base")
+	colBgBase       uint32
+	colBgDeep       uint32
+	colSurface      uint32
+	colLayer1       uint32
+	colLayer2       uint32
+	colLayer3       uint32
+	colHover        uint32
+	colContrast     uint32
+	colSubmit       uint32
+	colSubmitText   uint32
+	colFocus        uint32
+	colBorderStrong uint32
+	colIconMuted    uint32
+	colIconFaint    uint32
+	colBlueBg       uint32
+	colBlueFg       uint32
+	colYellowIcon   uint32
 
-	// Syntax highlighting tokens of the oc-2 theme.
-	synComment  = dtheme("syntax-comment")
-	synString   = dtheme("syntax-string")
-	synKeyword  = dtheme("syntax-keyword")
-	synProperty = dtheme("syntax-property")
-	synType     = dtheme("syntax-type")
-	synConstant = dtheme("syntax-constant")
-	synPunctu   = dtheme("syntax-punctuation")
-	synVariable = dtheme("syntax-variable")
-	synInfo     = dtheme("syntax-info")
+	// Syntax highlighting tokens.
+	synComment  uint32
+	synString   uint32
+	synKeyword  uint32
+	synProperty uint32
+	synType     uint32
+	synConstant uint32
+	synPunctu   uint32
+	synVariable uint32
+	synInfo     uint32
+
+	// Derived helpers refreshed with the palette.
+	colScrollThumb     uint32
+	colScrollThumbDrag uint32
+	colSubmitHover     uint32
+	colErrorBorder     uint32
+	colWarnBorder      uint32
+	colWarnText        uint32
 )
+
+func init() { applyDesktopTheme("oc-2", false) }
+
+func desktopThemeIndex(id string) int {
+	for i := range desktopThemeDefs {
+		if desktopThemeDefs[i].ID == id {
+			return i
+		}
+	}
+	return 0
+}
+
+// applyDesktopTheme activates a bundled themes.json theme (light or dark mode).
+// It mirrors upstream's overlay model: theme.json's resolved base tokens with the
+// theme's own light/dark overlay laid on top.
+func applyDesktopTheme(id string, dark bool) {
+	idx := desktopThemeIndex(id)
+	def := desktopThemeDefs[idx]
+	base := desktopBaseLight
+	if dark {
+		base = desktopBaseDark
+	}
+	overlay := def.OverlayLight
+	if dark {
+		overlay = def.OverlayDark
+	}
+	tokens := make(map[string]uint32, len(base)+len(overlay)+4)
+	for k, v := range base {
+		tokens[k] = v
+	}
+	for k, v := range overlay {
+		tokens[k] = v
+	}
+	currentTokens = tokens
+	currentThemeID = def.ID
+	currentThemeName = def.Name
+	currentDark = dark
+
+	colInk = dtheme("text-strong")
+	colInkSoft = dtheme("icon-icon-base")
+	colMuted = dtheme("text-text-muted")
+	colFaint = dtheme("text-weak")
+	colLine = dtheme("border-border-base")
+	colLineSoft = dtheme("border-border-muted")
+	colPanel = dtheme("background-bg-deep")
+	colSidebar = colPanel
+	colSidebarCard = dtheme("background-bg-layer-02")
+	colSidebarText = colInk
+	colSidebarMute = colFaint
+	colAccent = dtheme("background-bg-accent")
+	colAccentSoft = dtheme("state-bg-info")
+	colGreen = dtheme("state-fg-success")
+	colGreenBg = dtheme("state-bg-success")
+	colRed = dtheme("state-fg-danger")
+	colRedBg = dtheme("state-bg-danger")
+	colAmber = dtheme("state-fg-warning")
+	colAmberBg = dtheme("state-bg-warning")
+	colCodeBg = dtheme("background-stronger")
+	colCodeHead = dtheme("background-bg-layer-01")
+	colCodeText = dtheme("text-strong")
+	colCodeMuted = dtheme("text-weak")
+	colReasonBg = dtheme("background-bg-layer-01")
+
+	colBgBase = dtheme("background-bg-base")
+	colBgDeep = dtheme("background-bg-deep")
+	colSurface = dtheme("surface-raised-stronger-non-alpha")
+	colLayer1 = dtheme("background-bg-layer-01")
+	colLayer2 = dtheme("background-bg-layer-02")
+	colLayer3 = dtheme("background-bg-layer-03")
+	colHover = dtheme("surface-raised-base-hover")
+	colContrast = dtheme("background-bg-contrast")
+	colSubmit = dtheme("background-bg-icon-button-contrast")
+	colSubmitText = dtheme("text-text-inverse")
+	colFocus = dtheme("border-border-focus")
+	colBorderStrong = dtheme("border-border-strong")
+	colIconMuted = dtheme("icon-icon-muted")
+	colIconFaint = dtheme("icon-icon-faint")
+	colBlueBg = dtheme("state-bg-info")
+	colBlueFg = dtheme("state-fg-info")
+	colYellowIcon = dtheme("icon-warning-base")
+
+	synComment = dtheme("syntax-comment")
+	synString = dtheme("syntax-string")
+	synKeyword = dtheme("syntax-keyword")
+	synProperty = dtheme("syntax-property")
+	synType = dtheme("syntax-type")
+	synConstant = dtheme("syntax-constant")
+	synPunctu = dtheme("syntax-punctuation")
+	synVariable = dtheme("syntax-variable")
+	synInfo = dtheme("syntax-info")
+
+	colScrollThumb = mix(colBgBase, colInk, 0.22)
+	colScrollThumbDrag = mix(colBgBase, colInk, 0.40)
+	colSubmitHover = mix(colSubmit, colSubmitText, 0.14)
+	colErrorBorder = dtheme("state-border-danger")
+	colWarnBorder = dtheme("state-border-warning")
+	colWarnText = dtheme("state-fg-warning")
+}
 
 func argb(r, g, b, a uint8) uint32 {
 	return uint32(a)<<24 | uint32(r)<<16 | uint32(g)<<8 | uint32(b)

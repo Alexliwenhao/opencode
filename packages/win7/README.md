@@ -20,9 +20,14 @@ Upstream `packages/desktop` is a Rust workspace (edition 2024, toolchain pinned 
 `anomalyco/rune` renderer (DX12 / Vulkan / WebGPU) and is a client of the Bun/TypeScript `opencode` server; it
 officially requires Windows 10 1803+. It cannot be compiled or run on Windows 7, as verified here:
 
-- A Hello World built with local `rustc 1.96.0` fails to start in the Win7 VM with
+- A Hello World built with local `rustc 1.96.0` (msvc) fails to start in the Win7 VM with
   `api-ms-win-core-synch-l1-2-0.dll is missing` (Rust 1.78+ requires Windows 10) — screenshot
-  `docs/screenshot-vm-win7-rust-error.png`; `rust-run-log.txt` stays empty.
+  `docs/screenshot-vm-win7-rust-error.png`.
+- The same hello with the `x86_64-pc-windows-gnu` target (rustc 1.96.0) fails with
+  `The procedure entry point GetSystemTimePreciseAsFileTime could not be located in the dynamic link library KERNEL32.dll`
+  (`docs/screenshot-vm-win7-rust-gnu-error.png`); with the old `rustc 1.70.0` msvc toolchain it fails on missing
+  `VCRUNTIME140.dll` (`docs/screenshot-vm-win7-rust170-error.png`), and that old toolchain cannot compile edition
+  2024 used by `packages/desktop` (needs Rust >= 1.85).
 - rustup has no Windows 7 target; the workspace relies on `ucrtbase`, Win10-only APIs imported through raw-dylib
   (`d3d12.dll`, `dwmapi.dll`, ...), AF_UNIX, and a Bun (Win10+) server.
 
@@ -60,14 +65,44 @@ Regenerate (from `packages/win7`): `python scripts/gen_from_desktop.py`
   for confirmation in a native dialog unless `autoApproveTools` is true; all paths are confined to the workspace.
 - **Sessions**: persisted in `%APPDATA%\OpenCodeWin7\sessions.json`; create, switch, close, delete, auto-titling,
   recency ordering; the active tab is always visible.
-- **Settings** (`Ctrl+,`, `Ctrl+O`, gear or model pill): flat light sheet with API URL, API key, model, HTTP proxy,
+- **Settings** (`Ctrl+,`, `Ctrl+O`, gear or model pill): sheet with API URL, API key, model, HTTP proxy,
   workspace, system prompt, **Test connection**, Cancel and Save.
+- **Theme switching & dark mode**: the "外观" row in Settings cycles through all 47 bundled upstream `themes.json`
+  themes (OpenCode `oc-2`, Alabaster, Catppuccin, Dracula, Tokyo Night, GitHub, Gruvbox, ...) and toggles dark
+  mode with live preview; saving persists `theme` / `darkMode` to `config.json` and survives restarts. Native EDIT
+  controls (composer, settings fields) follow the theme surface/text colours too.
 - **One-click migration**: on first run imports the first OpenAI-compatible provider from an existing OpenCode
   config (`%USERPROFILE%\.config\opencode\opencode.jsonc` / `opencode.json`).
 - **Keyboard**: `Enter` send, `Shift+Enter` newline, `Ctrl+N` new session, `Ctrl+,` / `Ctrl+O` settings, `Esc`
   close panel / stop generation; mouse wheel and draggable scrollbar.
 - **Off-screen rendering**: `opencode-win7.exe -snapshot out.png [-demo] [-snapshot-view welcome|sessions|workspace|reasoning|streaming]`
   renders the real UI into a PNG (visual regression checks, screenshots).
+
+## Installer (recommended)
+
+Double-click `opencode-win7-setup.exe` on Windows 7 SP1 x64 (single file, payload embedded, no network needed):
+
+1. A confirmation box "将 OpenCode for Windows 7 2.6.7-win7.1 安装到：`%LOCALAPPDATA%\Programs\OpenCodeWin7`" →
+   click **Yes**;
+2. It writes `opencode-win7.exe`, `uninstall.exe`, `README.md` and `config.example.json`, creates a **Desktop**
+   shortcut `OpenCode Win7`, **Start Menu** shortcuts (`OpenCode Win7` and `卸载 OpenCode Win7`), and registers an
+   uninstall entry under `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenCodeWin7` (per-user, no admin
+   rights needed; user data in `%APPDATA%\OpenCodeWin7` is preserved);
+3. The "安装完成！ … 是否立即启动 OpenCode for Windows 7？" box offers to launch the installed app.
+
+Uninstall via the Start Menu shortcut, "Programs and Features" in Control Panel, or
+`"%LOCALAPPDATA%\Programs\OpenCodeWin7\uninstall.exe" --uninstall`. It stops a running instance, removes files,
+shortcuts and the registry entry; after the confirmation dialog is dismissed `uninstall.exe` deletes itself and the
+now-empty install directory, keeping configuration and sessions in `%APPDATA%\OpenCodeWin7`.
+
+Command line (silent deployment):
+
+```
+opencode-win7-setup.exe [--silent] [--dir <install dir>]   # no dialogs, does not launch the app
+uninstall.exe --uninstall [--silent]                       # silent uninstall
+```
+
+The portable `opencode-win7.exe` can also be run directly without installing.
 
 ## Building
 
@@ -82,8 +117,13 @@ $env:PATH   = "$env:GOROOT\bin;D:\MinGW\mingw64\bin;$env:PATH"
 
 `build.ps1` compiles `win7.rc` (application icon from upstream `icon-prod/icon.ico`, manifest, version info) into
 `win7.syso`, runs `go build -trimpath -ldflags "-H=windowsgui -s -w"` and writes `dist\opencode-win7.exe` (about
-7.6 MB), then checks the imported DLLs. `scripts/package.ps1` assembles the portable zip (exe, Chinese README,
-example config, screenshots, SHA256SUMS).
+7.7 MB), then checks the imported DLLs. `scripts/build-installer.ps1` stages `opencode-win7.exe`, `README.zh.md` and
+`config.example.json` into `installer\payload\`, embeds them with `go:embed` into `installer\main.go` (Go 1.20,
+`CGO_ENABLED=0`, imports only `kernel32.dll`) and compiles `installer\win7.rc` into
+`dist\opencode-win7-setup.exe` (about 9.3 MB). `scripts/package.ps1` runs both and assembles the release zip:
+`opencode-win7.exe`, `opencode-win7-setup.exe`, Chinese README, example config, `docs\` screenshots and
+`SHA256SUMS.txt` (hashes of both executables); it also writes the standalone installer to
+`dist\release\opencode-win7-setup-<version>-x64.exe`.
 
 ## Configuration
 
@@ -100,6 +140,8 @@ fonts and icon are extracted to `%LOCALAPPDATA%\OpenCodeWin7\desktop-assets\` fo
 | `systemPrompt` | System prompt |
 | `temperature` / `maxTokens` | Sampling parameters (`maxTokens: 0` omits the field) |
 | `autoApproveTools` | `true` skips confirmation for `write_file` / `run_command` |
+| `theme` | Upstream `themes.json` theme id, e.g. `oc-2`, `catppuccin`, `tokyonight` |
+| `darkMode` | `true` uses the selected theme's dark appearance |
 
 Environment overrides: `OPENCODE_WIN7_HOME` (data directory); first-run values `OPENCODE_WIN7_BASE_URL`,
 `OPENCODE_WIN7_API_KEY`, `OPENCODE_WIN7_MODEL`, `OPENCODE_WIN7_PROXY`.
@@ -122,8 +164,30 @@ Verified on a **Windows 7 Ultimate SP1 x64 (6.1.7601)** VM (KVM, 1280×800, mode
   overlaps typed text);
 - hovering a session tab shows `×` (closes that session); clicking tabs switches sessions;
 - clicking the copy button in a code block shows the toast "已复制代码";
-- the gear opens the light settings sheet; "测试连接" reports
-  `连接成功: deepseek-v4-flash（服务端列出 8 个模型）`; "保存设置" closes the sheet and returns to the session.
+- the gear opens the settings sheet; "测试连接" reports
+  `连接成功: deepseek-v4-flash（服务端列出 8 个模型）`; "保存设置" closes the sheet and returns to the session;
+- in Settings' "外观" row, cycling the theme button to `catppuccin-frappe` and enabling "深色模式" previews dark
+  live; after "保存设置" the main window, native EDIT controls, code blocks and tool cards switch to Catppuccin
+  Frappe dark; after restarting the VM and relaunching, the app opens in that same dark theme (`theme` /
+  `darkMode` persisted in `config.json`).
+
+The installer was verified on the same Win7 VM:
+
+- running `opencode-win7-setup.exe` shows the Chinese confirmation box with the target directory
+  `C:\Users\Docker\AppData\Local\Programs\OpenCodeWin7`;
+- clicking Yes shows "安装完成！" and the Desktop immediately gets the OpenCode-icon `OpenCode Win7` shortcut;
+- clicking Yes launches the app from the install directory with the persisted dark Catppuccin Frappe theme restored;
+- install directory contents: `opencode-win7.exe` (7,714,304 B), `uninstall.exe` (9,280,000 B), `README.md`,
+  `config.example.json`; Desktop `OpenCode Win7.lnk`; Start Menu `OpenCode Win7.lnk` and `卸载 OpenCode Win7.lnk`;
+  registry `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenCodeWin7` with `DisplayName`,
+  `DisplayVersion`, `Publisher`, `InstallLocation`, `DisplayIcon`, `UninstallString`, `QuietUninstallString`,
+  `NoModify`, `NoRepair`, `EstimatedSize`;
+- launching through the Desktop shortcut works (`wmic` reports the process path as the installed
+  `opencode-win7.exe`);
+- `uninstall.exe --uninstall` shows the Chinese confirmation box (explaining `%APPDATA%\OpenCodeWin7` is kept), then
+  "卸载完成。"; afterwards the install directory (including `uninstall.exe` itself), registry key, Desktop and
+  Start Menu shortcuts are gone and the process is stopped, while `%APPDATA%\OpenCodeWin7\config.json` (with
+  `"theme": "catppuccin-frappe"`, `"darkMode": true`) and `sessions.json` remain intact.
 
 ![Welcome screen in the Win7 VM](docs/screenshot-vm-win7-rune-welcome.png)
 ![Streaming and tool cards in the Win7 VM](docs/screenshot-vm-win7-rune-streaming.png)
@@ -131,6 +195,17 @@ Verified on a **Windows 7 Ultimate SP1 x64 (6.1.7601)** VM (KVM, 1280×800, mode
 ![Sessions panel in the Win7 VM](docs/screenshot-vm-win7-rune-sessions.png)
 ![Workspace panel in the Win7 VM](docs/screenshot-vm-win7-rune-workspace.png)
 ![Copy-code toast in the Win7 VM](docs/screenshot-vm-win7-rune-copy-toast.png)
+![Appearance row (light oc-2)](docs/screenshot-vm-win7-rune-appearance-light.png)
+![Appearance row (Catppuccin Frappe + dark mode)](docs/screenshot-vm-win7-rune-appearance-dark.png)
+![Main window after save: Catppuccin Frappe dark, still applied after restart](docs/screenshot-vm-win7-rune-dark.png)
+![Installer confirmation dialog in the Win7 VM](docs/screenshot-vm-win7-install-confirm.png)
+![Installation complete: Desktop shortcut created](docs/screenshot-vm-win7-install-done.png)
+![App launched from the install directory](docs/screenshot-vm-win7-installed-running.png)
+![Uninstall confirmation dialog](docs/screenshot-vm-win7-uninstall-confirm.png)
+![Uninstall complete](docs/screenshot-vm-win7-uninstall-done.png)
+![Off-screen snapshot: oc-2 dark](docs/screenshot-rune-dark-oc2.png)
+![Off-screen snapshot: Catppuccin dark](docs/screenshot-rune-theme-catppuccin-dark.png)
+![Off-screen snapshot: Tokyo Night light](docs/screenshot-rune-theme-tokyonight.png)
 ![Expanded reasoning (off-screen snapshot)](docs/screenshot-rune-reasoning.png)
 
 ## Layout
@@ -154,7 +229,8 @@ Verified on a **Windows 7 Ultimate SP1 x64 (6.1.7601)** VM (KVM, 1280×800, mode
 | `win32.go` | Syscall wrappers for user32/gdi32/kernel32 (including clipboard). |
 | `snapshot.go` | Off-screen PNG rendering and demo states. |
 | `win7.rc`, `win7.manifest`, `icon.ico` | Icon (upstream `icon-prod/icon.ico`), DPI-aware manifest and version resources. |
-| `build.ps1`, `build.bat`, `scripts/package.ps1` | Build and packaging scripts. |
+| `installer\main.go`, `installer\go.mod`, `installer\win7.rc` | Self-contained installer/uninstaller (Go 1.20, `go:embed all:payload`; Win32 MessageBox, IShellLinkW shortcuts, HKCU uninstall entry). |
+| `build.ps1`, `build.bat`, `scripts\build-installer.ps1`, `scripts\package.ps1` | Build, installer and packaging scripts. |
 | `scripts/run-win7-vm.ps1` | Windows 7 VM + VNC helper for acceptance testing. |
 | `README.zh.md` | Chinese guide shipped in the release zip as `README.md`. |
 
@@ -164,8 +240,11 @@ Verified on a **Windows 7 Ultimate SP1 x64 (6.1.7601)** VM (KVM, 1280×800, mode
 - Upstream `packages/desktop` Rust/Rune code cannot be built or run on Win7 (see evidence above); this is a
   Win7-native port using its theme, fonts, icon, strings and interface structure, implemented in Go.
 - The core native desktop surface is covered (session tabs, panels, chat/streaming/reasoning/code/tool cards,
-  composer, settings, copy, welcome), but not the entire upstream desktop feature set (split panes, embedded
-  browser, terminal panel, plugin/skill marketplace, LSP, automations, theme/dark-mode switching, ...). Their
+  composer, settings, copy, welcome, 47 upstream themes + dark mode), but not the entire upstream desktop feature
+  set (split panes, embedded browser, terminal panel, plugin/skill marketplace, LSP, automations, ...). Their
   Chinese strings already sit in `desktopStrings` for future wiring.
+- The release ships both a formal installer (`opencode-win7-setup.exe`) and the portable executable; the installer is
+  not code-signed, so Windows shows the standard "unknown publisher" prompt when it is run from a network share or
+  the internet.
 - One active generation at a time; switching sessions while generating is allowed, but a new prompt waits until
   the active run finishes.
