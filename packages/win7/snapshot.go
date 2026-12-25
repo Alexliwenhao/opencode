@@ -163,6 +163,22 @@ func renderSnapshot(path string, width, height int, demo bool, view, theme strin
 			app.loadFileTab(t)
 			app.fileTabs = []*fileTab{t}
 			app.fileTabActive = 1
+		case "files-table":
+			app.filesOpen = true
+			app.splitW = 500
+			app.editFocus = false
+			app.fileTabs = []*fileTab{demoTableTab()}
+			app.fileTabActive = 1
+			// Show the hovered-cell copy button on the "Research" cell (row 2, col 1).
+			app.hoverID, app.hoverArg = "file_tcell", "2,1"
+		case "files-table-trunc":
+			app.filesOpen = true
+			app.splitW = 460
+			app.editFocus = false
+			t := demoTableTruncTab()
+			t.Scroll = 1e9 // clamped to the bottom in paint: last rows + truncated note
+			app.fileTabs = []*fileTab{t}
+			app.fileTabActive = 1
 		case "browser":
 			app.browserOpen = true
 			app.splitW = 480

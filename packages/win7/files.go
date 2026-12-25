@@ -18,11 +18,12 @@ import (
 //
 //   - a workspace file tree tab ("工作区文件") with expandable folders;
 //   - file tabs (one per opened file, closable);
-//   - a viewer with a toolbar (Markdown preview/source toggle, soft wrap,
-//     copy contents, copy path, find in file) that renders Markdown with the
-//     same block renderer as the chat transcript, shows image files through
-//     GDI+ codecs, highlights source code with line numbers, and reports
-//     binary files without trying to decode them;
+//   - a viewer with a toolbar (Markdown/table preview/source toggle, soft
+//     wrap, copy contents, copy path, find in file) that renders Markdown with
+//     the same block renderer as the chat transcript, shows CSV/TSV files as a
+//     decoded table (table.go), shows image files through GDI+ codecs,
+//     highlights source code with line numbers, and reports binary files
+//     without trying to decode them;
 //   - an upstream-style floating find bar (240x28, top-right over the content)
 //     with a native EDIT field, "1/3" match counter, prev/next and close.
 
@@ -64,7 +65,7 @@ type fileMatch struct {
 // fileTab is one open file in the files pane (alongside the tree tab).
 type fileTab struct {
 	Path     string // workspace-relative path with forward slashes
-	Rendered bool   // Markdown preview mode (true) vs source (false)
+	Rendered bool   // rendered preview mode (Markdown preview or CSV/TSV table) vs source
 	Wrap     bool   // soft-wrap long lines in source mode
 
 	Loaded    bool
@@ -87,6 +88,12 @@ type fileTab struct {
 	IsImg  bool
 	Img    *gpImage
 	ImgErr bool
+
+	// CSV/TSV table view (decoded table; upstream delimited::Table / table_view).
+	IsTable    bool
+	Table      *fileTable
+	ScrollX    float32
+	ScrollXMax float32
 
 	// In-file find bar (floating over the viewer, upstream "查找" chrome).
 	FindOpen    bool
@@ -145,7 +152,7 @@ func (a *App) fileFindEditRect() rectF {
 // (text-like, loaded and in source view; rendered Markdown uses the source
 // view for find).
 func fileFindShown(t *fileTab) bool {
-	return t != nil && t.FindOpen && t.Loaded && t.Err == "" && !t.Binary && !t.IsImg && !(t.IsMD && t.Rendered)
+	return t != nil && t.FindOpen && t.Loaded && t.Err == "" && !t.Binary && !t.IsImg && !(t.Rendered && (t.IsMD || t.IsTable))
 }
 
 // --- pane open/close ----------------------------------------------------------
@@ -414,7 +421,9 @@ func (a *App) toggleFileFind() {
 		invalidate(a.hwnd)
 		return
 	}
-	if t.IsMD && t.Rendered {
+	if t.Rendered && (t.IsMD || t.IsTable) {
+		// Rendered Markdown previews and CSV/TSV tables search their raw
+		// source view (matches highlight on the monospace cell grid).
 		t.Rendered = false
 		t.Scroll = 0
 	}
@@ -646,6 +655,15 @@ func isMarkdownPath(path string) bool {
 	return false
 }
 
+// isDelimitedPath reports the table-capable file types (upstream delimited).
+func isDelimitedPath(path string) bool {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".csv", ".tsv":
+		return true
+	}
+	return false
+}
+
 // isImagePath reports the image types the GDI+ built-in codecs decode (static
 // first frame for animated GIF/TIFF).
 func isImagePath(path string) bool {
@@ -682,6 +700,10 @@ func (a *App) loadFileTab(t *fileTab) {
 	t.Truncated = false
 	t.IsImg = false
 	t.ImgErr = false
+	t.IsTable = false
+	t.Table = nil
+	t.ScrollX = 0
+	t.ScrollXMax = 0
 	t.Content = ""
 	t.Code = nil
 	t.MDBlocks = nil
@@ -762,6 +784,16 @@ func (a *App) loadFileTab(t *fileTab) {
 	t.Lang = langFromPath(t.Path)
 	t.IsMD = isMarkdownPath(t.Path)
 	t.Rendered = t.IsMD
+	// CSV/TSV files open as the decoded table view when the whole read parsed
+	// (upstream payload order: table before text; wider sheets or truncated
+	// reads fall back to the source view).
+	if !t.IsMD && isDelimitedPath(t.Path) && !t.Truncated {
+		if tb := parseDelimitedTable(t.Path, text); tb != nil {
+			t.IsTable = true
+			t.Table = tb
+			t.Rendered = true
+		}
+	}
 	// Expand tabs for the monospace source view so indentation renders
 	// consistently with the cell-based wrapper (Content keeps the original).
 	// Markdown files keep their source lines too for the 源码 toggle.
@@ -1173,19 +1205,20 @@ func (a *App) paintFileViewer(g *Graphics, t *fileTab) {
 	g.fillRect(bar.x, bar.y+bar.h-1, bar.w, 1, colLineSoft)
 	// Right-side buttons (drawn right to left): 复制路径(icon), 复制, 换行,
 	// 查找(icon), 预览/源码. 复制/换行/查找 only apply to text-like tabs; image
-	// files keep 复制路径.
+	// files keep 复制路径. Rendered Markdown / CSV tables hide 换行 (upstream
+	// hides wrap while a rendered preview is showing).
 	textLike := t.Err == "" && t.Loaded && !t.Binary && !t.IsImg
 	bx := bar.x + bar.w - 10
 	by := bar.y + 5
 	bx = paintFileIconBtn(g, a, "file_copy_path", t.Path, "copy-path", bx, by, false) - 6
 	if textLike {
 		bx = paintFileToolBtn(g, a, "file_copy", t.Path, "复制", bx, by, false) - 6
-		if !t.IsMD || !t.Rendered {
+		if !t.Rendered {
 			bx = paintFileToolBtn(g, a, "file_toggle_wrap", t.Path, "换行", bx, by, t.Wrap) - 6
 		}
 		bx = paintFileIconBtn(g, a, "file_find", t.Path, "find", bx, by, t.FindOpen) - 6
 	}
-	if t.IsMD && t.Err == "" && !t.Binary && !t.IsImg {
+	if (t.IsMD || t.IsTable) && t.Err == "" && !t.Binary && !t.IsImg {
 		label := "源码"
 		if !t.Rendered {
 			label = "预览"
@@ -1205,6 +1238,13 @@ func (a *App) paintFileViewer(g *Graphics, t *fileTab) {
 		}
 	case t.Binary:
 		info = formatFileSize(t.Size)
+	case t.IsTable && t.Table != nil:
+		// Decoded table metadata (upstream: columns / rows strings).
+		dataRows := t.Table.TotalRows - 1
+		if dataRows < 0 {
+			dataRows = 0
+		}
+		info = formatFileSize(t.Size) + " · " + itoa(dataRows) + " 行 · " + itoa(t.Table.Columns) + " 列"
 	default:
 		info = formatFileSize(t.Size)
 		if t.LineCount > 0 {
@@ -1289,6 +1329,15 @@ func (a *App) paintFileViewer(g *Graphics, t *fileTab) {
 	case !t.Loaded:
 		g.text(font(uiFamily(), 12.5, 0), "正在加载文件…", body.x+18, body.y+16, body.w-36, 20, colMuted, 0, true)
 		g.restore(clip)
+		return
+	case t.IsTable && t.Table != nil && t.Rendered:
+		// CSV/TSV decoded table view (upstream table_view.rs).
+		a.paintFileTable(g, t, body)
+		g.restore(clip)
+		if t.ScrollMax > 0 {
+			a.paintFileScrollbar(g, body, tableTotalH(t), t.ScrollMax, t.Scroll)
+		}
+		a.paintFileTableHScrollbar(g, t, body)
 		return
 	case t.IsMD && t.Rendered:
 		innerW := body.w - 28

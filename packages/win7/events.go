@@ -174,6 +174,35 @@ func (a *App) onMouseMove(x, y int) {
 		setCursorHandle(loadCursor(idcArrow))
 		return
 	}
+	if a.dragFileH {
+		// Drag the CSV/TSV table's horizontal scrollbar thumb.
+		if t := a.activeFileTab(); t != nil && t.IsTable {
+			body := a.filesBodyRect()
+			track, thumb, ok := a.tableHScrollGeometry(t, body)
+			if ok && track.w > thumb.w {
+				dx := float32(x - a.dragFileStartX)
+				sx := a.dragFileStartScr + dx/(track.w-thumb.w)*t.ScrollXMax
+				if sx < 0 {
+					sx = 0
+				}
+				if sx > t.ScrollXMax {
+					sx = t.ScrollXMax
+				}
+				t.ScrollX = sx
+			}
+		}
+		invalidate(a.hwnd)
+		setCursorHandle(loadCursor(idcArrow))
+		return
+	}
+	if a.filesOpen && a.splitRect().contains(x, y) {
+		// The table's horizontal scrollbar strip wins over cell regions.
+		if onTrack, _ := a.tableHScrollHit(x, y); onTrack {
+			a.setHover("", "")
+			setCursorHandle(loadCursor(idcHand))
+			return
+		}
+	}
 	r, ok := a.hitTest(x, y)
 	if ok {
 		a.setHover(r.id, r.arg)
@@ -190,7 +219,8 @@ func (a *App) onMouseMove(x, y int) {
 			"ext_skill", "ext_plugin", "ext_lsp", "ext_refresh",
 			"toggle_files", "files_close", "file_tab", "file_tab_close", "file_row",
 			"file_toggle_render", "file_toggle_wrap", "file_copy", "ws_open_file", "ws_browse",
-			"file_copy_path", "file_find", "file_find_prev", "file_find_next", "file_find_close":
+			"file_copy_path", "file_find", "file_find_prev", "file_find_next", "file_find_close",
+			"file_tcell_copy":
 			setCursorHandle(loadCursor(idcHand))
 		default:
 			setCursorHandle(loadCursor(idcArrow))
@@ -260,6 +290,36 @@ func (a *App) onMouseDown(x, y int) {
 		}
 		invalidate(a.hwnd)
 		return
+	}
+	if a.filesOpen && a.splitRect().contains(x, y) {
+		if onTrack, onThumb := a.tableHScrollHit(x, y); onTrack {
+			if t := a.activeFileTab(); t != nil && t.IsTable {
+				body := a.filesBodyRect()
+				_, thumb, ok := a.tableHScrollGeometry(t, body)
+				if ok {
+					if onThumb {
+						a.dragFileH = true
+						a.dragFileStartX = x
+						a.dragFileStartScr = t.ScrollX
+						user32.NewProc("SetCapture").Call(a.hwnd)
+					} else {
+						if float32(x) < thumb.x {
+							t.ScrollX -= body.w * 0.8
+						} else {
+							t.ScrollX += body.w * 0.8
+						}
+						if t.ScrollX < 0 {
+							t.ScrollX = 0
+						}
+						if t.ScrollX > t.ScrollXMax {
+							t.ScrollX = t.ScrollXMax
+						}
+					}
+					invalidate(a.hwnd)
+				}
+			}
+			return
+		}
 	}
 	r, ok := a.hitTest(x, y)
 	if !ok {
@@ -423,6 +483,7 @@ func (a *App) onMouseDown(x, y int) {
 				t.FindOpen = false
 			}
 			t.Scroll = 0
+			t.ScrollX = 0
 			a.syncEditVisibility()
 			invalidate(a.hwnd)
 		}
@@ -465,6 +526,20 @@ func (a *App) onMouseDown(x, y int) {
 		}
 	case "file_find_close":
 		a.closeFileFind()
+	case "file_tcell_copy":
+		if t := a.activeFileTab(); t != nil && t.IsTable && t.Table != nil && t.Rendered {
+			rc := strings.SplitN(r.arg, ",", 2)
+			if len(rc) == 2 {
+				row, col := atoiSafe(rc[0]), atoiSafe(rc[1])
+				if row >= 0 && col >= 0 {
+					if setClipboard(t.Table.cell(row, col)) {
+						a.showToast("已复制单元格")
+					} else {
+						a.showToast("无法复制此单元格")
+					}
+				}
+			}
+		}
 	case "ws_open_file":
 		a.panelOpen = ""
 		if a.isWorkspaceDir(r.arg) {
@@ -500,6 +575,12 @@ func (a *App) onMouseUp(x, y int) {
 		invalidate(a.hwnd)
 		return
 	}
+	if a.dragFileH {
+		a.dragFileH = false
+		user32.NewProc("ReleaseCapture").Call()
+		invalidate(a.hwnd)
+		return
+	}
 	if a.dragScroll {
 		a.dragScroll = false
 		user32.NewProc("ReleaseCapture").Call()
@@ -514,12 +595,23 @@ func (a *App) onWheel(delta int) {
 	steps := float32(delta) / 120.0
 	if a.filesOpen && a.splitRect().contains(a.mouseX, a.mouseY) {
 		if t := a.activeFileTab(); t != nil {
-			t.Scroll -= steps * 54
-			if t.Scroll < 0 {
-				t.Scroll = 0
-			}
-			if t.Scroll > t.ScrollMax {
-				t.Scroll = t.ScrollMax
+			if t.IsTable && t.Rendered && t.ScrollXMax > 0 && getKeyState(vkShift)&0x8000 != 0 {
+				// Shift+wheel scrolls the decoded table horizontally.
+				t.ScrollX -= steps * 54
+				if t.ScrollX < 0 {
+					t.ScrollX = 0
+				}
+				if t.ScrollX > t.ScrollXMax {
+					t.ScrollX = t.ScrollXMax
+				}
+			} else {
+				t.Scroll -= steps * 54
+				if t.Scroll < 0 {
+					t.Scroll = 0
+				}
+				if t.Scroll > t.ScrollMax {
+					t.Scroll = t.ScrollMax
+				}
 			}
 		} else {
 			a.fileTreeScroll -= steps * 54

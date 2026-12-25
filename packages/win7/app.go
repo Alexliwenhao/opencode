@@ -118,6 +118,9 @@ type App struct {
 	fileTreeScrollMax float32
 	findEditHwnd      uintptr
 	findEditFocus     bool
+	dragFileH         bool // dragging the CSV/TSV table horizontal scrollbar thumb
+	dragFileStartX    int
+	dragFileStartScr  float32
 }
 
 func newApp(cfg Config) *App {
