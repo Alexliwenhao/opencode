@@ -67,6 +67,8 @@ const (
 	vkMenu    = 0x12
 	vkTab     = 0x09
 	vkBack    = 0x08
+	vkUp      = 0x26
+	vkDown    = 0x28
 
 	swShowMaximized = 3
 	swShowNormal    = 1
@@ -77,6 +79,7 @@ const (
 	idiApplication = 32512
 	idcArrow       = 32512
 	idcIBeam       = 32513
+	idcSizeWE      = 32644
 	idcHand        = 32649
 
 	mbOK              = 0x00000000

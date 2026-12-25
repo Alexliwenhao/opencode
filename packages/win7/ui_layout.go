@@ -99,7 +99,13 @@ func (a *App) tabBarH() float32 { return 46 }
 func (a *App) mainCardRect() rectF {
 	m := float32(8)
 	top := a.tabBarH() + 4
-	return rectF{m, top, float32(a.width) - 2*m, float32(a.height) - top - m}
+	w := float32(a.width) - 2*m
+	if a.termOpen {
+		// Split pane layout: the session card shares the row with the terminal
+		// panel on the right (gap + resizable divider in between).
+		w -= a.curSplitW() + termGap
+	}
+	return rectF{m, top, w, float32(a.height) - top - m}
 }
 
 func (a *App) composerRect() rectF {

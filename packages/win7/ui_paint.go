@@ -61,6 +61,9 @@ func (a *App) paintAll(g *Graphics) {
 	g.clear(colBgDeep)
 	a.paintTabBar(g)
 	a.paintMainCard(g)
+	if a.termOpen {
+		a.paintTerminal(g)
+	}
 	a.paintComposer(g)
 	a.paintToast(g)
 	a.paintPanels(g)
@@ -106,11 +109,14 @@ func (a *App) paintTabBar(g *Graphics) {
 	// Left chrome icons: sessions menu, workspace panel, quick open.
 	iconBtn := func(id string, ix float32, draw func(cx, cy float32, col uint32)) {
 		r := rectF{ix, 9, 28, 28}
-		if a.hoverID == id || (id == "toggle_sessions" && (a.panelOpen == "sessions")) || (id == "toggle_panel" && a.panelOpen == "workspace") {
+		active := (id == "toggle_sessions" && a.panelOpen == "sessions") ||
+			(id == "toggle_panel" && a.panelOpen == "workspace") ||
+			(id == "toggle_terminal" && a.termOpen)
+		if a.hoverID == id || active {
 			g.fillRound(r.x, r.y, r.w, r.h, 7, colLayer2)
 		}
 		col := colIconMuted
-		if a.hoverID == id {
+		if a.hoverID == id || active {
 			col = colInk
 		}
 		draw(r.x+r.w/2, r.y+r.h/2, col)
@@ -130,6 +136,13 @@ func (a *App) paintTabBar(g *Graphics) {
 	iconBtn("quick_open", 76, func(cx, cy float32, col uint32) {
 		g.strokeEllipse(cx-7, cy-7, 11, 11, col, 1.6)
 		g.line(cx+2, cy+2, cx+7, cy+7, col, 1.7)
+	})
+	// Terminal panel toggle (">_" glyph): opens the right-hand split pane.
+	iconBtn("toggle_terminal", 108, func(cx, cy float32, col uint32) {
+		g.strokeRound(cx-8, cy-7, 16, 14, 3.5, col, 1.5)
+		g.line(cx-4.5, cy-3.5, cx-1, cy, col, 1.5)
+		g.line(cx-1, cy, cx-4.5, cy+3.5, col, 1.5)
+		g.line(cx+1.5, cy+3.5, cx+5.5, cy+3.5, col, 1.5)
 	})
 
 	// Right controls: status + settings gear.
@@ -157,7 +170,7 @@ func (a *App) paintTabBar(g *Graphics) {
 
 	// Session tabs.
 	tabs := a.tabEntries()
-	x := float32(112)
+	x := float32(144)
 	limit := sx - 26
 	shown := 0
 	for _, t := range tabs {

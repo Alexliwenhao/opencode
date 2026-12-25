@@ -69,6 +69,32 @@ func renderSnapshot(path string, width, height int, demo bool, view, theme strin
 		case "workspace":
 			app.panelOpen = "workspace"
 			app.editFocus = false
+		case "terminal":
+			app.termOpen = true
+			app.splitW = 420
+			app.editFocus = false
+			app.termFollow = true
+			app.snapshotTermInput = "go version"
+			app.termDir = "C:\\OpenCode\\workspace\\src"
+			app.termLines = []termLine{
+				{kind: termKindCmd, text: "go version"},
+				{kind: termKindOut, text: "go version go1.20.14 windows/amd64"},
+				{kind: termKindMeta, text: "退出码 0 · 0.09s"},
+				{kind: termKindCmd, text: "dir /b"},
+				{kind: termKindOut, text: "README.md"},
+				{kind: termKindOut, text: "hello.go"},
+				{kind: termKindOut, text: "notes.txt"},
+				{kind: termKindOut, text: "src"},
+				{kind: termKindMeta, text: "退出码 0 · 0.05s"},
+				{kind: termKindCmd, text: "go run hello.go"},
+				{kind: termKindOut, text: "Hello from the Windows 7 workspace!"},
+				{kind: termKindMeta, text: "退出码 0 · 1.21s"},
+				{kind: termKindCmd, text: "cd src"},
+				{kind: termKindInfo, text: "当前目录: C:\\OpenCode\\workspace\\src"},
+				{kind: termKindCmd, text: "dir /b"},
+				{kind: termKindOut, text: "util.go"},
+				{kind: termKindMeta, text: "退出码 0 · 0.04s"},
+			}
 		case "reasoning":
 			app.reasoningOpen["demo_a1"] = true
 		case "streaming":

@@ -71,12 +71,18 @@ Regenerate (from `packages/win7`): `python scripts/gen_from_desktop.py`
   themes (OpenCode `oc-2`, Alabaster, Catppuccin, Dracula, Tokyo Night, GitHub, Gruvbox, ...) and toggles dark
   mode with live preview; saving persists `theme` / `darkMode` to `config.json` and survives restarts. Native EDIT
   controls (composer, settings fields) follow the theme surface/text colours too.
+- **Split pane + built-in terminal panel**: the `>_` tab-strip icon or `Ctrl+`` ` (backtick) opens a resizable
+  right-hand terminal pane split beside the session card. Click the pane or its bottom input and type `cmd.exe`
+  commands (`Enter` runs, `↑/↓` command history, `Esc` returns to the composer); output appears in real time in the
+  CommitMono transcript with exit code and duration, auto-follow scrolling, wheel scrolling and a slim scrollbar.
+  Built-ins: `cd`, `pwd`, `cls`, `exit`. Drag the divider between card and pane to resize (pane min 320px, card min
+  520px). The pane follows the active light/dark theme.
 - **One-click migration**: on first run imports the first OpenAI-compatible provider from an existing OpenCode
   config (`%USERPROFILE%\.config\opencode\opencode.jsonc` / `opencode.json`).
-- **Keyboard**: `Enter` send, `Shift+Enter` newline, `Ctrl+N` new session, `Ctrl+,` / `Ctrl+O` settings, `Esc`
-  close panel / stop generation; mouse wheel and draggable scrollbar.
-- **Off-screen rendering**: `opencode-win7.exe -snapshot out.png [-demo] [-snapshot-view welcome|sessions|workspace|reasoning|streaming]`
-  renders the real UI into a PNG (visual regression checks, screenshots).
+- **Keyboard**: `Enter` send, `Shift+Enter` newline, `Ctrl+N` new session, `Ctrl+,` / `Ctrl+O` settings, `Ctrl+`` `
+  toggle terminal pane, `Esc` close panel / stop generation; mouse wheel and draggable scrollbar.
+- **Off-screen rendering**: `opencode-win7.exe -snapshot out.png [-demo] [-snapshot-view welcome|sessions|workspace|reasoning|streaming|terminal] [-theme <id>] [-dark]`
+  renders the real UI into a PNG (visual regression checks, screenshots; `terminal` shows the split terminal pane).
 
 ## Installer (recommended)
 
@@ -189,6 +195,21 @@ The installer was verified on the same Win7 VM:
   Start Menu shortcuts are gone and the process is stopped, while `%APPDATA%\OpenCodeWin7\config.json` (with
   `"theme": "catppuccin-frappe"`, `"darkMode": true`) and `sessions.json` remain intact.
 
+The split terminal pane was verified on the same Win7 VM (saved dark Catppuccin Frappe theme):
+
+- clicking the `>_` tab-strip icon opens the right-hand "终端" pane and shrinks the session card; the empty transcript
+  shows usage hints; the bottom holds a native command EDIT;
+- `dir /b` prints `hello.go`, `notes.txt`, `README.md`, `src` and `退出码 0 · 0.25s`;
+- `go run hello.go` (Go is not installed in the VM) prints `'go' is not recognized ...` and `退出码 1 · 0.36s`;
+- `↑` recalls the previous command; `cd src` → `当前目录: C:\OpenCode\workspace\src`, `dir /b` → `util.go`, `cd ..`
+  returns to the workspace, `echo hello terminal` prints `hello terminal`;
+- dragging the divider left widens the pane to 560px (card narrows, text re-wraps), dragging right shrinks it to the
+  320px minimum;
+- with the pane open, sending `Reply with exactly: SPLIT_OK` in the main composer streams back `SPLIT_OK` (chat and
+  terminal visible side by side);
+- `Ctrl+`` ` collapses/reopens the pane; the pane's `×` button closes it and restores the full-width card; `Esc` in the
+  terminal input returns focus to the composer.
+
 ![Welcome screen in the Win7 VM](docs/screenshot-vm-win7-rune-welcome.png)
 ![Streaming and tool cards in the Win7 VM](docs/screenshot-vm-win7-rune-streaming.png)
 ![Full answer in the Win7 VM](docs/screenshot-vm-win7-rune-chat.png)
@@ -203,6 +224,13 @@ The installer was verified on the same Win7 VM:
 ![App launched from the install directory](docs/screenshot-vm-win7-installed-running.png)
 ![Uninstall confirmation dialog](docs/screenshot-vm-win7-uninstall-confirm.png)
 ![Uninstall complete](docs/screenshot-vm-win7-uninstall-done.png)
+![Split terminal pane opened in the Win7 VM](docs/screenshot-vm-win7-terminal-open.png)
+![Terminal running dir /b](docs/screenshot-vm-win7-terminal-dir.png)
+![Terminal running cd, dir and echo with exit codes](docs/screenshot-vm-win7-terminal-commands.png)
+![Chat streaming SPLIT_OK while the terminal stays open](docs/screenshot-vm-win7-terminal-split-chat.png)
+![Terminal pane resized 320px by dragging the divider](docs/screenshot-vm-win7-terminal-resized.png)
+![Off-screen snapshot: split terminal (Rune light oc-2)](docs/screenshot-rune-terminal-light.png)
+![Off-screen snapshot: split terminal (Catppuccin Frappe dark)](docs/screenshot-rune-terminal-dark.png)
 ![Off-screen snapshot: oc-2 dark](docs/screenshot-rune-dark-oc2.png)
 ![Off-screen snapshot: Catppuccin dark](docs/screenshot-rune-theme-catppuccin-dark.png)
 ![Off-screen snapshot: Tokyo Night light](docs/screenshot-rune-theme-tokyonight.png)
@@ -218,7 +246,8 @@ The installer was verified on the same Win7 VM:
 | `app.go` | App state, sessions, agent loop (streaming + tool-call steps), config application. |
 | `chat.go` | Config load/save/import, OpenAI wire types, SSE streaming client, model listing, error mapping. |
 | `tools.go` | Built-in tools (`list_directory`, `read_file`, `write_file`, `run_command`). |
-| `events.go` | Mouse/keyboard/wheel/timer handling, panel toggling, hit testing, toasts. |
+| `events.go` | Mouse/keyboard/wheel/timer handling, panel toggling, hit testing, toasts, split divider drag and terminal wheel scrolling. |
+| `terminal.go` | Split terminal pane: state, `cmd.exe` execution (`chcp 65001`, `cd`/`pwd`/`cls`/`exit` built-ins, command history), monospace wrapping and GDI+ painting. |
 | `ui_layout.go` | Rune layout geometry (tab strip/card/composer/panels), hit regions, message layout cache, tool summaries. |
 | `ui_paint.go` | All GDI+ painting: tab strip, session card, chat, Markdown blocks, code blocks (copy button), tool cards, welcome, composer, toast, sessions/workspace panels. |
 | `markdown.go` | Markdown block/inline parser, CJK-aware wrapping, syntax highlighting (theme tokens), Inter/CommitMono font specs. |
@@ -240,9 +269,11 @@ The installer was verified on the same Win7 VM:
 - Upstream `packages/desktop` Rust/Rune code cannot be built or run on Win7 (see evidence above); this is a
   Win7-native port using its theme, fonts, icon, strings and interface structure, implemented in Go.
 - The core native desktop surface is covered (session tabs, panels, chat/streaming/reasoning/code/tool cards,
-  composer, settings, copy, welcome, 47 upstream themes + dark mode), but not the entire upstream desktop feature
-  set (split panes, embedded browser, terminal panel, plugin/skill marketplace, LSP, automations, ...). Their
-  Chinese strings already sit in `desktopStrings` for future wiring.
+  composer, settings, copy, welcome, 47 upstream themes + dark mode, resizable split pane + built-in terminal
+  panel), but not the entire upstream desktop feature set (embedded browser, multi-tab terminal, plugin/skill
+  marketplace, LSP, automations, ...). Their Chinese strings already sit in `desktopStrings` for future wiring.
+- The terminal pane is a `cmd.exe` pipe-based command runner (Windows 7 has no ConPTY), not a full VT100 emulator:
+  full-screen interactive programs (`vim`, `top`), ANSI colour sequences and Tab completion are not supported.
 - The release ships both a formal installer (`opencode-win7-setup.exe`) and the portable executable; the installer is
   not code-signed, so Windows shows the standard "unknown publisher" prompt when it is run from a network share or
   the internet.

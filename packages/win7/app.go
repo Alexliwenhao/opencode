@@ -66,6 +66,26 @@ type App struct {
 	toast         string
 	toastUntil    time.Time
 	panelOpen     string // "", "sessions" or "workspace" (Rune-style popover panels)
+
+	// Terminal split pane (right-hand side panel, resizable).
+	termOpen          bool
+	splitW            float32
+	dragSplit         bool
+	dragStartX        int
+	dragStartSplitW   float32
+	mouseX, mouseY    int
+	termEditHwnd      uintptr
+	termEditFocus     bool
+	termMu            sync.Mutex
+	termLines         []termLine
+	termBusy          bool
+	termHist          []string
+	termHistIdx       int
+	termDir           string
+	termScroll        float32
+	termScrollMax     float32
+	termFollow        bool
+	snapshotTermInput string
 }
 
 func newApp(cfg Config) *App {

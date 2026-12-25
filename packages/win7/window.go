@@ -7,13 +7,17 @@ import (
 	"unsafe"
 )
 
-const editControlID = 101
+const (
+	editControlID     = 101
+	termEditControlID = 102
+)
 
 var (
-	appRef       *App
-	dialogRef    *SettingsWindow
-	editOldProc  uintptr
-	swallowEnter bool
+	appRef          *App
+	dialogRef       *SettingsWindow
+	editOldProc     uintptr
+	termEditOldProc uintptr
+	swallowEnter    bool
 
 	mainWndProcPtr = syscall.NewCallback(mainWndProc)
 	editWndProcPtr = syscall.NewCallback(editWindowProc)
@@ -107,25 +111,38 @@ func paintEditPlaceholder(hwnd uintptr) {
 		return
 	}
 	defer user32.NewProc("ReleaseDC").Call(hwnd, hdc)
+	text := composerPlaceholder
+	height := uintptr(0xFFFFFFEC) // -20 logical height (composer)
+	top := 5
+	if appRef != nil && hwnd == appRef.termEditHwnd {
+		text = "输入命令，Enter 执行"
+		height = uintptr(0xFFFFFFEF) // -17 logical height (terminal input)
+		top = 6
+	}
 	face, _ := syscall.UTF16PtrFromString("Microsoft YaHei")
 	hf, _, _ := gdi32.NewProc("CreateFontW").Call(
-		uintptr(0xFFFFFFEC), // -20 logical height
+		height,
 		0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0,
 		uintptr(unsafe.Pointer(face)),
 	)
 	old, _, _ := gdi32.NewProc("SelectObject").Call(hdc, hf)
 	gdi32.NewProc("SetBkMode").Call(hdc, transparent)
 	gdi32.NewProc("SetTextColor").Call(hdc, colorRefOf(colFaint)) // Rune text-weak of the active theme
-	text, _ := syscall.UTF16PtrFromString(composerPlaceholder)
-	gdi32.NewProc("TextOutW").Call(hdc, 8, 5, uintptr(unsafe.Pointer(text)), uintptr(len([]rune(composerPlaceholder))))
+	ptr, _ := syscall.UTF16PtrFromString(text)
+	gdi32.NewProc("TextOutW").Call(hdc, 8, uintptr(top), uintptr(unsafe.Pointer(ptr)), uintptr(len([]rune(text))))
 	gdi32.NewProc("SelectObject").Call(hdc, old)
 	gdi32.NewProc("DeleteObject").Call(hf)
 }
 
 func editWindowProc(hwnd, msg, wparam, lparam uintptr) uintptr {
+	isTerm := appRef != nil && hwnd == appRef.termEditHwnd
+	oldProc := editOldProc
+	if isTerm {
+		oldProc = termEditOldProc
+	}
 	if msg == wmPaint {
-		r := callWindowProc(editOldProc, hwnd, msg, wparam, lparam)
-		if appRef != nil && hwnd == appRef.editHwnd {
+		r := callWindowProc(oldProc, hwnd, msg, wparam, lparam)
+		if appRef != nil && (hwnd == appRef.editHwnd || isTerm) {
 			paintEditPlaceholder(hwnd)
 		}
 		return r
@@ -134,6 +151,38 @@ func editWindowProc(hwnd, msg, wparam, lparam uintptr) uintptr {
 	case wmKeyDown:
 		shift := getKeyState(vkShift)&0x8000 != 0
 		ctrl := getKeyState(vkControl)&0x8000 != 0
+		if isTerm {
+			switch wparam {
+			case vkReturn:
+				swallowEnter = true
+				if appRef != nil {
+					appRef.submitTermFromEdit()
+				}
+				return 0
+			case vkUp:
+				appRef.termHistoryPrev()
+				return 0
+			case vkDown:
+				appRef.termHistoryNext()
+				return 0
+			case vkEscape:
+				if appRef != nil {
+					appRef.focusEdit()
+				}
+				return 0
+			}
+			if ctrl && appRef != nil {
+				switch wparam {
+				case 0xC0:
+					appRef.toggleTerminal()
+					return 0
+				case 'N', 'O', 0xBC, 0xBE:
+					appRef.onKey(int(wparam))
+					return 0
+				}
+			}
+			break
+		}
 		if wparam == vkReturn && !shift {
 			swallowEnter = true
 			if appRef != nil && !appRef.anyStreaming() {
@@ -144,7 +193,7 @@ func editWindowProc(hwnd, msg, wparam, lparam uintptr) uintptr {
 		swallowEnter = false
 		if ctrl && appRef != nil {
 			switch wparam {
-			case 'N', 'O', 0xBC, 0xBE:
+			case 'N', 'O', 0xBC, 0xBE, 0xC0:
 				appRef.onKey(int(wparam))
 				return 0
 			}
@@ -166,18 +215,26 @@ func editWindowProc(hwnd, msg, wparam, lparam uintptr) uintptr {
 		return 0
 	case wmSetFocus:
 		if appRef != nil {
-			appRef.editFocus = true
+			if isTerm {
+				appRef.termEditFocus = true
+			} else {
+				appRef.editFocus = true
+			}
 			appRef.syncEditVisibility()
 			invalidate(appRef.hwnd)
 		}
 	case wmKillFocus:
 		if appRef != nil {
-			appRef.editFocus = false
+			if isTerm {
+				appRef.termEditFocus = false
+			} else {
+				appRef.editFocus = false
+			}
 			appRef.syncEditVisibility()
 			invalidate(appRef.hwnd)
 		}
 	}
-	r := callWindowProc(editOldProc, hwnd, msg, wparam, lparam)
+	r := callWindowProc(oldProc, hwnd, msg, wparam, lparam)
 	// Text mutations must erase the whole client area, otherwise the
 	// placeholder pixels painted by paintEditPlaceholder linger underneath the
 	// first typed characters.
@@ -317,6 +374,20 @@ func runMain(cfg Config) int {
 			sendMessage(app.editHwnd, 0x1501, 1, uintptr(unsafe.Pointer(cue))) // EM_SETCUEBANNER (focused placeholder)
 		}
 		editOldProc = setWindowLongPtr(app.editHwnd, -4, editWndProcPtr)
+	}
+
+	// Terminal pane command input (single-line EDIT, hidden until the terminal
+	// split pane is opened).
+	const esAutoHScroll = 0x0080
+	termStyle := uintptr(wsChild | wsVisible | wsTabStop | esAutoHScroll)
+	app.termEditHwnd = createWindow("EDIT", "", termStyle, 0, hwnd, 0, 0, 10, 10, termEditControlID)
+	if app.termEditHwnd != 0 {
+		hf := createUIFont()
+		sendMessage(app.termEditHwnd, wmSetFont, hf, 1)
+		sendMessage(app.termEditHwnd, 0x00D3, 1|2, uintptr(4|(6<<16))) // EM_SETMARGINS
+		sendMessage(app.termEditHwnd, 0x00C5, 4096, 0)                 // EM_SETLIMITTEXT
+		termEditOldProc = setWindowLongPtr(app.termEditHwnd, -4, editWndProcPtr)
+		showWindow(app.termEditHwnd, 0)
 	}
 
 	if screenH <= 900 {

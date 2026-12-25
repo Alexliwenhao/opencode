@@ -68,12 +68,18 @@ gdiplus.dll, KERNEL32.dll, msvcrt.dll
 - **主题切换与深色模式**：设置窗口底部「外观」一栏可循环切换上游 `themes.json` 的全部 47 套主题（OpenCode `oc-2`、
   Alabaster、Catppuccin、Dracula、Tokyo Night、GitHub、Gruvbox 等）并开关深色模式，点击即时预览，保存后写入
   `config.json` 的 `theme` / `darkMode` 字段并在重启后保持；原生输入框（Composer、设置字段）同步切换底色与文字色。
+- **分屏 + 内置终端面板**：顶部标签栏 `>_` 图标或 `Ctrl+`` `（反引号）打开右侧可调宽度的分屏终端面板，点击面板内或
+  底部输入框后可直接输入 `cmd.exe` 命令（`Enter` 执行、`↑/↓` 历史命令、`Esc` 回到对话输入框），输出以 CommitMono
+  等宽字体实时显示在转录区（带退出码与耗时、自动跟随滚动、滚轮滚动、细滚动条）；内置 `cd` / `pwd` / `cls` / `exit`
+  处理；中间分隔条可鼠标拖动调整会话卡片与终端面板的宽度（最小 320px，会话卡片最小 520px）；终端面板随主题切换
+  浅色/深色配色。
 - **自动导入配置**：首次启动时尝试读取本机已有的 OpenCode 配置（`%USERPROFILE%\.config\opencode\opencode.jsonc` /
   `opencode.json`）中的第一个 OpenAI 兼容 provider。
-- **快捷键**：`Enter` 发送、`Shift+Enter` 换行、`Ctrl+N` 新建会话、`Ctrl+,` / `Ctrl+O` 打开设置、`Esc` 关闭面板/停止生成；
-  鼠标滚轮与滚动条拖动滚动对话。
-- **离屏预览**：`opencode-win7.exe -snapshot out.png [-demo] [-snapshot-view welcome|sessions|workspace|reasoning|streaming] [-theme <id>] [-dark]`
-  可在无显示器的情况下把真实界面渲染成 PNG（用于视觉回归测试与截图，`-theme` / `-dark` 可预览任意上游主题与深色模式）。
+- **快捷键**：`Enter` 发送、`Shift+Enter` 换行、`Ctrl+N` 新建会话、`Ctrl+,` / `Ctrl+O` 打开设置、`Ctrl+`` ` 开关终端分屏、
+  `Esc` 关闭面板/停止生成；鼠标滚轮与滚动条拖动滚动对话。
+- **离屏预览**：`opencode-win7.exe -snapshot out.png [-demo] [-snapshot-view welcome|sessions|workspace|reasoning|streaming|terminal] [-theme <id>] [-dark]`
+  可在无显示器的情况下把真实界面渲染成 PNG（用于视觉回归测试与截图，`-theme` / `-dark` 可预览任意上游主题与深色模式，
+  `terminal` 视图展示分屏终端面板）。
 
 ## 安装程序（推荐）
 
@@ -185,6 +191,17 @@ $env:PATH   = "$env:GOROOT\bin;D:\MinGW\mingw64\bin;$env:PATH"
   进程已结束，而 `%APPDATA%\OpenCodeWin7\config.json`（含 `"theme": "catppuccin-frappe"`、`"darkMode": true`）
   与 `sessions.json` 完好保留。
 
+分屏终端面板在同一台 Win7 虚拟机（已保存的深色 Catppuccin Frappe 主题）中实测通过：
+
+- 点击标签栏 `>_` 按钮：右侧出现「终端」分屏面板，会话卡片自动收窄；空转录区显示用法提示；底部为原生命令输入框；
+- 点击输入框键入 `dir /b` 回车：显示 `hello.go`、`notes.txt`、`README.md`、`src` 与 `退出码 0 · 0.25s`；
+- 键入 `go run hello.go`（虚拟机未安装 Go）：显示 `'go' is not recognized ...` 与 `退出码 1 · 0.36s`；
+- `↑` 调出历史命令再次执行；`cd src` → `当前目录: C:\OpenCode\workspace\src`，`dir /b` → `util.go`，`cd ..` 返回工作区，
+  `echo hello terminal` → `hello terminal`；
+- 分隔条拖动：向左拖动后终端面板变宽至 560px（会话卡片变窄、文字自动重排），向右拖动后收窄到最小 320px；
+- 终端面板打开时在主输入框发送 `Reply with exactly: SPLIT_OK`，模型正常流式回复 `SPLIT_OK`（分屏同时显示对话与终端）；
+- `Ctrl+`` ` 可收起/再次展开终端面板；点击终端标题栏 `×` 关闭面板后会话卡片恢复全宽；`Esc` 从终端输入框回到对话输入框。
+
 ![Win7 虚拟机：欢迎页](docs/screenshot-vm-win7-rune-welcome.png)
 ![Win7 虚拟机：流式输出与工具卡片](docs/screenshot-vm-win7-rune-streaming.png)
 ![Win7 虚拟机：完整回答](docs/screenshot-vm-win7-rune-chat.png)
@@ -199,6 +216,13 @@ $env:PATH   = "$env:GOROOT\bin;D:\MinGW\mingw64\bin;$env:PATH"
 ![Win7 虚拟机：从安装目录启动后的主窗口](docs/screenshot-vm-win7-installed-running.png)
 ![Win7 虚拟机：卸载确认框](docs/screenshot-vm-win7-uninstall-confirm.png)
 ![Win7 虚拟机：卸载完成](docs/screenshot-vm-win7-uninstall-done.png)
+![Win7 虚拟机：分屏终端面板打开](docs/screenshot-vm-win7-terminal-open.png)
+![Win7 虚拟机：终端执行 dir /b](docs/screenshot-vm-win7-terminal-dir.png)
+![Win7 虚拟机：cd、dir、echo 等命令与退出码](docs/screenshot-vm-win7-terminal-commands.png)
+![Win7 虚拟机：分屏下对话与终端同时工作（SPLIT_OK）](docs/screenshot-vm-win7-terminal-split-chat.png)
+![Win7 虚拟机：拖动分隔条调整终端面板宽度](docs/screenshot-vm-win7-terminal-resized.png)
+![离屏快照：分屏终端（Rune 浅色 oc-2）](docs/screenshot-rune-terminal-light.png)
+![离屏快照：分屏终端（深色 Catppuccin Frappe）](docs/screenshot-rune-terminal-dark.png)
 ![离屏快照：oc-2 深色模式](docs/screenshot-rune-dark-oc2.png)
 ![离屏快照：Catppuccin 深色](docs/screenshot-rune-theme-catppuccin-dark.png)
 ![离屏快照：Tokyo Night 浅色](docs/screenshot-rune-theme-tokyonight.png)
@@ -214,7 +238,8 @@ $env:PATH   = "$env:GOROOT\bin;D:\MinGW\mingw64\bin;$env:PATH"
 | `app.go` | 应用状态、会话、Agent 循环（流式 + 工具调用步骤）、应用配置。 |
 | `chat.go` | 配置读写/导入、OpenAI 协议类型、SSE 流式客户端、模型列表、错误映射。 |
 | `tools.go` | 内置工具（`list_directory`、`read_file`、`write_file`、`run_command`）。 |
-| `events.go` | 鼠标/键盘/滚轮/定时器事件、面板开关、命中测试、toast。 |
+| `events.go` | 鼠标/键盘/滚轮/定时器事件、面板开关、命中测试、toast、分屏拖动手柄与终端滚轮。 |
+| `terminal.go` | 分屏终端面板：状态、`cmd.exe` 执行（`chcp 65001`、`cd`/`pwd`/`cls`/`exit` 内建、历史命令）、等宽自动换行与 GDI+ 绘制。 |
 | `ui_layout.go` | Rune 布局几何（标签栏/卡片/Composer/面板）、命中区域、消息布局缓存、工具摘要。 |
 | `ui_paint.go` | 全部 GDI+ 绘制：标签栏、会话卡片、对话、Markdown 块、代码块（复制按钮）、工具卡片、欢迎页、Composer、toast、会话/工作区浮层。 |
 | `markdown.go` | Markdown 块级/行内解析、CJK 断行、语法高亮（syntax token）、Inter/CommitMono 字体规格。 |
@@ -235,8 +260,10 @@ $env:PATH   = "$env:GOROOT\bin;D:\MinGW\mingw64\bin;$env:PATH"
 - 上游 `packages/desktop` 的 Rust/Rune 源码本身无法在 Win7 上编译运行（见上文证据），本客户端是使用其
   主题、字体、图标、中文文案与界面结构的 **Win7 原生移植层**，Go 源码实现界面与交互。
 - 当前覆盖了原生桌面的核心界面与功能（会话标签、面板、对话/流式/推理/代码/工具卡片、Composer、设置、复制、
-  47 套上游主题切换与深色模式等），但尚未实现上游完整桌面端的全部能力（多窗格分屏、内置浏览器、终端面板、
-  插件/技能市场、LSP、自动化任务等）；`desktopStrings` 中已包含对应中文文案，可在后续版本按需接入。
+  47 套上游主题切换与深色模式、可调分屏 + 内置终端面板等），但尚未实现上游完整桌面端的全部能力（内置浏览器、
+  多终端标签、插件/技能市场、LSP、自动化任务等）；`desktopStrings` 中已包含对应中文文案，可在后续版本按需接入。
+- 终端面板基于 `cmd.exe` 管道（Windows 7 无 ConPTY），是命令转录式的命令运行器，不是完整的 VT100 交互式终端模拟器
+  （不支持 `vim`/`top` 等全屏交互程序、颜色转义序列与 Tab 补全）。
 - 发布包同时提供正式安装程序 `opencode-win7-setup.exe` 与便携版；安装程序未做数字签名，从网络共享/互联网下载运行时
   Windows 会显示「无法验证发布者」安全提示，这是未签名程序的正常现象。
 - 同一时间只允许一个生成任务运行；生成过程中可以切换会话，但新提问需等待当前生成结束。

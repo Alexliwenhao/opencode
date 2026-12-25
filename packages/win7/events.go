@@ -24,19 +24,27 @@ func (a *App) editText() string {
 }
 
 func (a *App) syncEditVisibility() {
-	if a.editHwnd == 0 || a.hwnd == 0 {
+	if a.hwnd == 0 {
 		return
 	}
-	r := a.editRect()
-	sx, sy := clientToScreen(a.hwnd, int32(r.x), int32(r.y))
-	_ = sx
-	_ = sy
-	moveWindow(a.editHwnd, int32(r.x), int32(r.y), int32(r.w), int32(r.h))
-	empty := strings.TrimSpace(getWindowText(a.editHwnd)) == ""
-	if empty && !a.editFocus {
-		showWindow(a.editHwnd, 0) // SW_HIDE
-	} else {
-		showWindow(a.editHwnd, swShow)
+	if a.editHwnd != 0 {
+		r := a.editRect()
+		moveWindow(a.editHwnd, int32(r.x), int32(r.y), int32(r.w), int32(r.h))
+		empty := strings.TrimSpace(getWindowText(a.editHwnd)) == ""
+		if empty && !a.editFocus {
+			showWindow(a.editHwnd, 0) // SW_HIDE
+		} else {
+			showWindow(a.editHwnd, swShow)
+		}
+	}
+	if a.termEditHwnd != 0 {
+		if a.termOpen {
+			r := a.termInputRect()
+			moveWindow(a.termEditHwnd, int32(r.x), int32(r.y), int32(r.w), int32(r.h))
+			showWindow(a.termEditHwnd, swShow)
+		} else {
+			showWindow(a.termEditHwnd, 0)
+		}
 	}
 }
 
@@ -111,6 +119,21 @@ func setCursorHandle(h uintptr) {
 }
 
 func (a *App) onMouseMove(x, y int) {
+	a.mouseX, a.mouseY = x, y
+	if a.dragSplit {
+		w := a.dragStartSplitW + float32(a.dragStartX-x)
+		if m := a.maxSplitW(); w > m {
+			w = m
+		}
+		if w < termMinSplitW {
+			w = termMinSplitW
+		}
+		a.splitW = w
+		a.syncEditVisibility()
+		setCursorHandle(loadCursor(idcSizeWE))
+		invalidate(a.hwnd)
+		return
+	}
 	if a.dragScroll {
 		chatR := a.chatRect()
 		trackH := chatR.h - 20
@@ -134,10 +157,12 @@ func (a *App) onMouseMove(x, y int) {
 	if ok {
 		a.setHover(r.id, r.arg)
 		switch r.id {
-		case "composer":
+		case "composer", "term":
 			setCursorHandle(loadCursor(idcIBeam))
+		case "split_drag":
+			setCursorHandle(loadCursor(idcSizeWE))
 		case "new_chat", "session", "delete_session", "settings", "model", "suggestion", "send", "stop", "reasoning",
-			"toggle_sessions", "toggle_panel", "quick_open", "copy_code":
+			"toggle_sessions", "toggle_panel", "quick_open", "copy_code", "toggle_terminal", "term_close":
 			setCursorHandle(loadCursor(idcHand))
 		default:
 			setCursorHandle(loadCursor(idcArrow))
@@ -173,6 +198,15 @@ func (a *App) scrollbarHit(x, y int) (onTrack bool, onThumb bool) {
 }
 
 func (a *App) onMouseDown(x, y int) {
+	a.mouseX, a.mouseY = x, y
+	if a.termOpen && a.splitHandleRect().contains(x, y) {
+		a.dragSplit = true
+		a.dragStartX = x
+		a.dragStartSplitW = a.curSplitW()
+		user32.NewProc("SetCapture").Call(a.hwnd)
+		setCursorHandle(loadCursor(idcSizeWE))
+		return
+	}
 	setFocus(a.hwnd)
 	onTrack, onThumb := a.scrollbarHit(x, y)
 	if onTrack {
@@ -269,12 +303,24 @@ func (a *App) onMouseDown(x, y int) {
 		} else {
 			a.showToast("复制失败")
 		}
+	case "toggle_terminal":
+		a.toggleTerminal()
+	case "term_close":
+		a.closeTerminal()
+	case "term":
+		a.focusTermEdit()
 	default:
 		setFocus(a.hwnd)
 	}
 }
 
 func (a *App) onMouseUp(x, y int) {
+	if a.dragSplit {
+		a.dragSplit = false
+		user32.NewProc("ReleaseCapture").Call()
+		invalidate(a.hwnd)
+		return
+	}
 	if a.dragScroll {
 		a.dragScroll = false
 		user32.NewProc("ReleaseCapture").Call()
@@ -287,6 +333,18 @@ func (a *App) onWheel(delta int) {
 		return
 	}
 	steps := float32(delta) / 120.0
+	if a.termOpen && (a.splitRect().contains(a.mouseX, a.mouseY) || a.termEditFocus) {
+		a.termScroll -= steps * 54
+		if a.termScroll < 0 {
+			a.termScroll = 0
+		}
+		if a.termScroll > a.termScrollMax {
+			a.termScroll = a.termScrollMax
+		}
+		a.termFollow = a.termScroll >= a.termScrollMax-2
+		invalidate(a.hwnd)
+		return
+	}
 	a.scrollY -= steps * 72
 	if a.scrollY < 0 {
 		a.scrollY = 0
@@ -338,6 +396,10 @@ func (a *App) onKey(vk int) {
 	}
 	if ctrl && (vk == 0xBC || vk == 0xBE) { // OEM_COMMA or OEM_PERIOD
 		a.openSettings()
+		return
+	}
+	if ctrl && vk == 0xC0 { // Ctrl+` toggles the terminal split pane
+		a.toggleTerminal()
 		return
 	}
 	if vk == vkEscape {
