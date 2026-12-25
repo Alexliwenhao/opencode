@@ -140,7 +140,10 @@ sh -lc "modprobe kvm_amd"` (or `kvm_intel`) so `/dev/kvm` exists before running 
 | `win32.go` | Syscall wrappers for user32/gdi32/kernel32. |
 | `snapshot.go` | Off-screen PNG rendering. |
 | `win7.rc`, `win7.manifest`, `icon.ico` | Icon, DPI-aware manifest and version resources. |
-| `build.ps1`, `build.bat` | Reproducible builds. |
+| `build.ps1`, `build.bat` | Reproducible builds (`dist\opencode-win7.exe`). |
+| `scripts/package.ps1` | Builds the portable release zip (`dist\release\opencode-win7-<version>-x64.zip`). |
+| `config.example.json` | Example `config.json` without secrets. |
+| `README.zh.md` | Chinese quick start and build guide (shipped inside the release zip as `README.md`). |
 | `scripts/run-win7-vm.ps1` | Windows 7 VM + VNC helper for acceptance testing. |
 
 ## Limitations
