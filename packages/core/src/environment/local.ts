@@ -68,7 +68,28 @@ export const localFiles: Files = {
   write: (value, bytes) =>
     attempt(value, async () => {
       await fs.mkdir(path.dirname(value), { recursive: true })
-      await fs.writeFile(value, bytes)
+      // Overwrite in place without O_TRUNC so the inode, links and mode stay put, and truncate only once every byte
+      // is written. A failed write (e.g. ENOSPC) puts back the bytes it overwrote instead of leaving a cut-off file.
+      const handle = await fs.open(value, fs.constants.O_RDWR | fs.constants.O_CREAT).catch((error) => {
+        // A write-only file cannot be opened for reading: overwrite it as before, without the rollback.
+        if (isDenied(error)) return undefined
+        throw error
+      })
+      if (handle === undefined) return fs.writeFile(value, bytes)
+      try {
+        // Only the first bytes.length bytes are overwritten before the final truncate.
+        const { size } = await handle.stat()
+        const previous = await readRange(handle, 0, Math.min(size, bytes.length))
+        await writeAll(handle, bytes, 0).catch(async (error) => {
+          await writeAll(handle, previous, 0)
+            .then(() => handle.truncate(size))
+            .catch(() => undefined)
+          throw error
+        })
+        await handle.truncate(bytes.length)
+      } finally {
+        await handle.close()
+      }
     }),
   remove: (value) => attempt(value, () => fs.rm(value, { recursive: true, force: true })),
   move: (from, to) =>
@@ -154,11 +175,16 @@ export const closeStagedFile = (file: Pick<fs.FileHandle, "close">, temporary: s
     ),
   )
 
-const writeAll = async (handle: fs.FileHandle, bytes: Uint8Array) => {
+const writeAll = async (handle: fs.FileHandle, bytes: Uint8Array, position?: number) => {
   let offset = 0
   while (offset < bytes.length) {
-    const written = await handle.write(bytes, offset, bytes.length - offset)
-    if (written.bytesWritten === 0) throw new Error("Short write to temporary file")
+    const written = await handle.write(
+      bytes,
+      offset,
+      bytes.length - offset,
+      position === undefined ? null : position + offset,
+    )
+    if (written.bytesWritten === 0) throw new Error("Short write")
     offset += written.bytesWritten
   }
 }
@@ -217,6 +243,9 @@ function attempt<A>(value: string, run: () => Promise<A>, missing = false) {
       missing && isMissing(cause) ? new NotFound({ path: value }) : new Failed({ path: value, cause }),
   })
 }
+
+const isDenied = (cause: unknown) =>
+  cause !== null && typeof cause === "object" && "code" in cause && (cause.code === "EACCES" || cause.code === "EPERM")
 
 const isMissing = (cause: unknown) =>
   cause !== null &&

@@ -423,7 +423,88 @@ describe("localFiles", () => {
     }),
   )
 
+  it.live("overwrites files in place, truncating only to the new length", () =>
+    Effect.gen(function* () {
+      const tmp = yield* tmpdirScoped()
+      const target = path.join(tmp.path, "nested", "sample.txt")
+      yield* Environment.localFiles.write(target, new TextEncoder().encode("a much longer original"))
+      yield* Environment.localFiles.write(target, new TextEncoder().encode("short"))
+      expect(yield* Effect.promise(() => fs.readFile(target, "utf8"))).toBe("short")
+      yield* Environment.localFiles.write(target, new TextEncoder().encode("longer than short"))
+      expect(yield* Effect.promise(() => fs.readFile(target, "utf8"))).toBe("longer than short")
+    }),
+  )
+
   const posixTest = process.platform === "win32" ? it.live.skip : it.live
+
+  it.live("keeps the original bytes when an overwrite fails partway", () =>
+    Effect.gen(function* () {
+      const tmp = yield* tmpdirScoped()
+      const target = path.join(tmp.path, "sample.txt")
+      const original = "original content\n".repeat(10)
+      yield* Effect.promise(() => fs.writeFile(target, original))
+      const prototype = yield* Effect.promise(async () => {
+        const handle = await fs.open(target, "r")
+        await handle.close()
+        return Object.getPrototypeOf(handle) as fs.FileHandle
+      })
+      const write = prototype.write
+      // The first write lands a few bytes, the next one runs out of space, and the rollback writes succeed.
+      let calls = 0
+      const failing = function (this: fs.FileHandle, buffer: Uint8Array, offset: number, _: number, position: number) {
+        calls++
+        if (calls === 1) return write.call(this, buffer, offset, 4, position)
+        if (calls === 2)
+          return Promise.reject(Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" }))
+        return write.apply(this, arguments as never)
+      }
+      const error = yield* Effect.acquireUseRelease(
+        Effect.sync(() => {
+          prototype.write = failing as typeof write
+        }),
+        () =>
+          Environment.localFiles
+            .write(target, new TextEncoder().encode("new content that is longer than the original ".repeat(10)))
+            .pipe(Effect.flip),
+        () =>
+          Effect.sync(() => {
+            prototype.write = write
+          }),
+      )
+      expect(error).toBeInstanceOf(Failed)
+      expect(String(error.cause)).toContain("ENOSPC")
+      expect(calls).toBeGreaterThan(2)
+      expect(yield* Effect.promise(() => fs.readFile(target, "utf8"))).toBe(original)
+    }),
+  )
+
+  posixTest("overwrites a write-only file", () =>
+    Effect.gen(function* () {
+      const tmp = yield* tmpdirScoped()
+      const target = path.join(tmp.path, "write-only.txt")
+      yield* Effect.promise(async () => {
+        await fs.writeFile(target, "old content")
+        await fs.chmod(target, 0o200)
+      })
+      yield* Environment.localFiles.write(target, new TextEncoder().encode("new"))
+      yield* Effect.promise(() => fs.chmod(target, 0o600))
+      expect(yield* Effect.promise(() => fs.readFile(target, "utf8"))).toBe("new")
+    }),
+  )
+
+  posixTest("keeps hard links when overwriting a file", () =>
+    Effect.gen(function* () {
+      const tmp = yield* tmpdirScoped()
+      const target = path.join(tmp.path, "target.txt")
+      const link = path.join(tmp.path, "link.txt")
+      yield* Effect.promise(async () => {
+        await fs.writeFile(target, "old")
+        await fs.link(target, link)
+      })
+      yield* Environment.localFiles.write(target, new TextEncoder().encode("new"))
+      expect(yield* Effect.promise(() => fs.readFile(link, "utf8"))).toBe("new")
+    }),
+  )
 
   posixTest("strips setuid, setgid and sticky bits from a replaced file while keeping its permissions", () =>
     Effect.gen(function* () {
