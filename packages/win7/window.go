@@ -8,16 +8,19 @@ import (
 )
 
 const (
-	editControlID     = 101
-	termEditControlID = 102
+	editControlID        = 101
+	termEditControlID    = 102
+	browserEditControlID = 103
+	cmdToggleTerminal    = 40001
 )
 
 var (
-	appRef          *App
-	dialogRef       *SettingsWindow
-	editOldProc     uintptr
-	termEditOldProc uintptr
-	swallowEnter    bool
+	appRef             *App
+	dialogRef          *SettingsWindow
+	editOldProc        uintptr
+	termEditOldProc    uintptr
+	browserEditOldProc uintptr
+	swallowEnter       bool
 
 	mainWndProcPtr = syscall.NewCallback(mainWndProc)
 	editWndProcPtr = syscall.NewCallback(editWindowProc)
@@ -119,6 +122,11 @@ func paintEditPlaceholder(hwnd uintptr) {
 		height = uintptr(0xFFFFFFEF) // -17 logical height (terminal input)
 		top = 6
 	}
+	if appRef != nil && hwnd == appRef.browserEditHwnd {
+		text = "输入网址或工作区文件路径，Enter 打开"
+		height = uintptr(0xFFFFFFF0) // -16 logical height (address bar)
+		top = 5
+	}
 	face, _ := syscall.UTF16PtrFromString("Microsoft YaHei")
 	hf, _, _ := gdi32.NewProc("CreateFontW").Call(
 		height,
@@ -136,13 +144,16 @@ func paintEditPlaceholder(hwnd uintptr) {
 
 func editWindowProc(hwnd, msg, wparam, lparam uintptr) uintptr {
 	isTerm := appRef != nil && hwnd == appRef.termEditHwnd
+	isBrowser := appRef != nil && hwnd == appRef.browserEditHwnd
 	oldProc := editOldProc
 	if isTerm {
 		oldProc = termEditOldProc
+	} else if isBrowser {
+		oldProc = browserEditOldProc
 	}
 	if msg == wmPaint {
 		r := callWindowProc(oldProc, hwnd, msg, wparam, lparam)
-		if appRef != nil && (hwnd == appRef.editHwnd || isTerm) {
+		if appRef != nil && (hwnd == appRef.editHwnd || isTerm || isBrowser) {
 			paintEditPlaceholder(hwnd)
 		}
 		return r
@@ -183,6 +194,29 @@ func editWindowProc(hwnd, msg, wparam, lparam uintptr) uintptr {
 			}
 			break
 		}
+		if isBrowser {
+			switch wparam {
+			case vkReturn:
+				swallowEnter = true
+				if appRef != nil {
+					appRef.submitBrowserURL()
+				}
+				return 0
+			case vkEscape:
+				if appRef != nil {
+					appRef.focusEdit()
+				}
+				return 0
+			}
+			if ctrl && appRef != nil {
+				switch wparam {
+				case 0xC0, 'N', 'O', 0xBC, 0xBE:
+					appRef.onKey(int(wparam))
+					return 0
+				}
+			}
+			break
+		}
 		if wparam == vkReturn && !shift {
 			swallowEnter = true
 			if appRef != nil && !appRef.anyStreaming() {
@@ -217,6 +251,8 @@ func editWindowProc(hwnd, msg, wparam, lparam uintptr) uintptr {
 		if appRef != nil {
 			if isTerm {
 				appRef.termEditFocus = true
+			} else if isBrowser {
+				appRef.browserEditFocus = true
 			} else {
 				appRef.editFocus = true
 			}
@@ -227,6 +263,8 @@ func editWindowProc(hwnd, msg, wparam, lparam uintptr) uintptr {
 		if appRef != nil {
 			if isTerm {
 				appRef.termEditFocus = false
+			} else if isBrowser {
+				appRef.browserEditFocus = false
 			} else {
 				appRef.editFocus = false
 			}
@@ -315,6 +353,11 @@ func mainWndProc(hwnd, msg, wparam, lparam uintptr) uintptr {
 			mmi.minTrackSize = point{920, 620}
 		}
 		return 0
+	case wmCommand:
+		if appRef != nil && (wparam&0xFFFF) == cmdToggleTerminal {
+			appRef.toggleTerminal()
+			return 0
+		}
 	case wmClose:
 		if appRef != nil {
 			appRef.shutdown()
@@ -390,6 +433,18 @@ func runMain(cfg Config) int {
 		showWindow(app.termEditHwnd, 0)
 	}
 
+	// Browser pane address bar (single-line EDIT, hidden until the browser
+	// pane is opened; the IE ActiveX control is created lazily on first open).
+	app.browserEditHwnd = createWindow("EDIT", "", termStyle, 0, hwnd, 0, 0, 10, 10, browserEditControlID)
+	if app.browserEditHwnd != 0 {
+		hf := createUIFont()
+		sendMessage(app.browserEditHwnd, wmSetFont, hf, 1)
+		sendMessage(app.browserEditHwnd, 0x00D3, 1|2, uintptr(6|(6<<16))) // EM_SETMARGINS
+		sendMessage(app.browserEditHwnd, 0x00C5, 4096, 0)                 // EM_SETLIMITTEXT
+		browserEditOldProc = setWindowLongPtr(app.browserEditHwnd, -4, editWndProcPtr)
+		showWindow(app.browserEditHwnd, 0)
+	}
+
 	if screenH <= 900 {
 		showWindow(hwnd, swShowMaximized)
 	} else {
@@ -400,14 +455,33 @@ func runMain(cfg Config) int {
 	app.syncEditVisibility()
 	app.focusEdit()
 
+	// Thread accelerator for Ctrl+` so the terminal/browser pane keeps
+	// toggling even when keyboard focus sits inside the ActiveX page or
+	// another child control.
+	type accelEntry struct {
+		fVirt uint8
+		key   uint16
+		cmd   uint16
+	}
+	ae := accelEntry{fVirt: 0x09, key: 0xC0, cmd: cmdToggleTerminal} // FVIRTKEY(0x01)|FCONTROL(0x08), VK_OEM_3
+	accel, _, _ := user32.NewProc("CreateAcceleratorTableW").Call(uintptr(unsafe.Pointer(&ae)), 1)
+
 	var msg msgStruct
 	for {
 		r, _, _ := user32.NewProc("GetMessageW").Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0)
 		if int32(r) <= 0 {
 			break
 		}
+		if accel != 0 {
+			if tr, _, _ := user32.NewProc("TranslateAcceleratorW").Call(hwnd, accel, uintptr(unsafe.Pointer(&msg))); tr != 0 {
+				continue
+			}
+		}
 		user32.NewProc("TranslateMessage").Call(uintptr(unsafe.Pointer(&msg)))
 		user32.NewProc("DispatchMessageW").Call(uintptr(unsafe.Pointer(&msg)))
+	}
+	if accel != 0 {
+		user32.NewProc("DestroyAcceleratorTable").Call(accel)
 	}
 	return 0
 }

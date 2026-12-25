@@ -63,6 +63,8 @@ func (a *App) paintAll(g *Graphics) {
 	a.paintMainCard(g)
 	if a.termOpen {
 		a.paintTerminal(g)
+	} else if a.browserOpen {
+		a.paintBrowser(g)
 	}
 	a.paintComposer(g)
 	a.paintToast(g)
@@ -111,7 +113,8 @@ func (a *App) paintTabBar(g *Graphics) {
 		r := rectF{ix, 9, 28, 28}
 		active := (id == "toggle_sessions" && a.panelOpen == "sessions") ||
 			(id == "toggle_panel" && a.panelOpen == "workspace") ||
-			(id == "toggle_terminal" && a.termOpen)
+			(id == "toggle_terminal" && a.termOpen) ||
+			(id == "toggle_browser" && a.browserOpen)
 		if a.hoverID == id || active {
 			g.fillRound(r.x, r.y, r.w, r.h, 7, colLayer2)
 		}
@@ -144,6 +147,12 @@ func (a *App) paintTabBar(g *Graphics) {
 		g.line(cx-1, cy, cx-4.5, cy+3.5, col, 1.5)
 		g.line(cx+1.5, cy+3.5, cx+5.5, cy+3.5, col, 1.5)
 	})
+	// Embedded browser / preview pane toggle (globe glyph).
+	iconBtn("toggle_browser", 140, func(cx, cy float32, col uint32) {
+		g.strokeEllipse(cx-7, cy-7, 14, 14, col, 1.5)
+		g.strokeEllipse(cx-3, cy-7, 6, 14, col, 1.1)
+		g.line(cx-7, cy, cx+7, cy, col, 1.1)
+	})
 
 	// Right controls: status + settings gear.
 	gearR := rectF{w - 12 - 28, 9, 28, 28}
@@ -170,7 +179,7 @@ func (a *App) paintTabBar(g *Graphics) {
 
 	// Session tabs.
 	tabs := a.tabEntries()
-	x := float32(144)
+	x := float32(176)
 	limit := sx - 26
 	shown := 0
 	for _, t := range tabs {

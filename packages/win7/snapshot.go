@@ -95,6 +95,11 @@ func renderSnapshot(path string, width, height int, demo bool, view, theme strin
 				{kind: termKindOut, text: "util.go"},
 				{kind: termKindMeta, text: "退出码 0 · 0.04s"},
 			}
+		case "browser":
+			app.browserOpen = true
+			app.splitW = 480
+			app.editFocus = false
+			app.navigateBrowser("preview.html")
 		case "reasoning":
 			app.reasoningOpen["demo_a1"] = true
 		case "streaming":

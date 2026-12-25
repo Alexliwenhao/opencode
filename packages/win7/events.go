@@ -46,6 +46,16 @@ func (a *App) syncEditVisibility() {
 			showWindow(a.termEditHwnd, 0)
 		}
 	}
+	if a.browserEditHwnd != 0 {
+		if a.browserOpen {
+			r := a.browserInputRect()
+			moveWindow(a.browserEditHwnd, int32(r.x), int32(r.y), int32(r.w), int32(r.h))
+			showWindow(a.browserEditHwnd, swShow)
+		} else {
+			showWindow(a.browserEditHwnd, 0)
+		}
+	}
+	a.placeBrowserWindow()
 }
 
 func (a *App) focusEdit() {
@@ -157,12 +167,13 @@ func (a *App) onMouseMove(x, y int) {
 	if ok {
 		a.setHover(r.id, r.arg)
 		switch r.id {
-		case "composer", "term":
+		case "composer", "term", "browser_edit":
 			setCursorHandle(loadCursor(idcIBeam))
 		case "split_drag":
 			setCursorHandle(loadCursor(idcSizeWE))
 		case "new_chat", "session", "delete_session", "settings", "model", "suggestion", "send", "stop", "reasoning",
-			"toggle_sessions", "toggle_panel", "quick_open", "copy_code", "toggle_terminal", "term_close":
+			"toggle_sessions", "toggle_panel", "quick_open", "copy_code", "toggle_terminal", "term_close",
+			"toggle_browser", "browser_close", "browser_back", "browser_forward", "browser_reload", "browser_home":
 			setCursorHandle(loadCursor(idcHand))
 		default:
 			setCursorHandle(loadCursor(idcArrow))
@@ -199,7 +210,7 @@ func (a *App) scrollbarHit(x, y int) (onTrack bool, onThumb bool) {
 
 func (a *App) onMouseDown(x, y int) {
 	a.mouseX, a.mouseY = x, y
-	if a.termOpen && a.splitHandleRect().contains(x, y) {
+	if a.paneOpen() && a.splitHandleRect().contains(x, y) {
 		a.dragSplit = true
 		a.dragStartX = x
 		a.dragStartSplitW = a.curSplitW()
@@ -309,6 +320,20 @@ func (a *App) onMouseDown(x, y int) {
 		a.closeTerminal()
 	case "term":
 		a.focusTermEdit()
+	case "toggle_browser":
+		a.toggleBrowser()
+	case "browser_close":
+		a.closeBrowser()
+	case "browser_edit":
+		a.focusBrowserEdit()
+	case "browser_back":
+		a.browserGoBack()
+	case "browser_forward":
+		a.browserGoForward()
+	case "browser_reload":
+		a.browserReload()
+	case "browser_home":
+		a.browserHome()
 	default:
 		setFocus(a.hwnd)
 	}
@@ -375,6 +400,12 @@ func (a *App) onTimer() {
 		}
 		if a.animTick%2 == 0 {
 			invalidate(a.hwnd)
+		}
+	}
+	if a.browserOpen && a.browserHwnd != 0 {
+		a.browserPoll++
+		if a.browserPoll%10 == 0 {
+			a.syncBrowserLocation()
 		}
 	}
 	if a.toast != "" && time.Now().After(a.toastUntil) {

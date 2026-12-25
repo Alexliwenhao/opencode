@@ -100,9 +100,9 @@ func (a *App) mainCardRect() rectF {
 	m := float32(8)
 	top := a.tabBarH() + 4
 	w := float32(a.width) - 2*m
-	if a.termOpen {
-		// Split pane layout: the session card shares the row with the terminal
-		// panel on the right (gap + resizable divider in between).
+	if a.paneOpen() {
+		// Split pane layout: the session card shares the row with the pane on
+		// the right (terminal or browser; gap + resizable divider in between).
 		w -= a.curSplitW() + termGap
 	}
 	return rectF{m, top, w, float32(a.height) - top - m}

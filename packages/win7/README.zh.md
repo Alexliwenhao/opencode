@@ -73,13 +73,21 @@ gdiplus.dll, KERNEL32.dll, msvcrt.dll
   等宽字体实时显示在转录区（带退出码与耗时、自动跟随滚动、滚轮滚动、细滚动条）；内置 `cd` / `pwd` / `cls` / `exit`
   处理；中间分隔条可鼠标拖动调整会话卡片与终端面板的宽度（最小 320px，会话卡片最小 520px）；终端面板随主题切换
   浅色/深色配色。
+- **分屏 + 内置浏览器 / 预览面板**：顶部标签栏地球图标打开右侧「浏览器」分屏面板（与终端面板互斥共用右侧窗格），
+  托管 Windows 7 自带的 IE/MSHTML WebBrowser 控件（`atl.dll` 的 `AtlAxWin` + `Shell.Explorer.2`、`IWebBrowser2`），
+  无需 Chromium/WebView2；工具栏提供后退、前进、刷新、回到工作区按钮，原生 `EDIT` 地址栏支持
+  `http://`/`https://` 网址、`file://` 本地文件、Windows 绝对路径或工作区相对路径（如 `preview.html`），按 Enter 打开，
+  空地址栏显示占位提示；打开时默认显示工作区目录列表，页面内点击链接跳转后地址栏自动同步（轮询 `get_LocationURL` /
+  `get_Busy`，加载中标题栏显示黄点「加载中…」）；首次打开时按本机 IE 版本写入 `HKCU\...\FeatureControl\FEATURE_BROWSER_EMULATION`
+  以启用最新文档模式（如 IE8 标准模式）；标题栏 `×` 或再次点击地球图标关闭，分隔条可拖动调宽（≥320px），
+  浏览器外围界面随浅色/深色主题切换。支持关闭后保留浏览历史。
 - **自动导入配置**：首次启动时尝试读取本机已有的 OpenCode 配置（`%USERPROFILE%\.config\opencode\opencode.jsonc` /
   `opencode.json`）中的第一个 OpenAI 兼容 provider。
-- **快捷键**：`Enter` 发送、`Shift+Enter` 换行、`Ctrl+N` 新建会话、`Ctrl+,` / `Ctrl+O` 打开设置、`Ctrl+`` ` 开关终端分屏、
-  `Esc` 关闭面板/停止生成；鼠标滚轮与滚动条拖动滚动对话。
-- **离屏预览**：`opencode-win7.exe -snapshot out.png [-demo] [-snapshot-view welcome|sessions|workspace|reasoning|streaming|terminal] [-theme <id>] [-dark]`
+- **快捷键**：`Enter` 发送、`Shift+Enter` 换行、`Ctrl+N` 新建会话、`Ctrl+,` / `Ctrl+O` 打开设置、`Ctrl+`` ` 开关右侧分屏
+  （终端/浏览器；通过线程加速键注册，焦点在浏览器页面内时同样生效）、`Esc` 关闭面板/停止生成；鼠标滚轮与滚动条拖动滚动对话。
+- **离屏预览**：`opencode-win7.exe -snapshot out.png [-demo] [-snapshot-view welcome|sessions|workspace|reasoning|streaming|terminal|browser] [-theme <id>] [-dark]`
   可在无显示器的情况下把真实界面渲染成 PNG（用于视觉回归测试与截图，`-theme` / `-dark` 可预览任意上游主题与深色模式，
-  `terminal` 视图展示分屏终端面板）。
+  `terminal` / `browser` 视图分别展示分屏终端面板与浏览器预览面板）。
 
 ## 安装程序（推荐）
 
@@ -202,6 +210,29 @@ $env:PATH   = "$env:GOROOT\bin;D:\MinGW\mingw64\bin;$env:PATH"
 - 终端面板打开时在主输入框发送 `Reply with exactly: SPLIT_OK`，模型正常流式回复 `SPLIT_OK`（分屏同时显示对话与终端）；
 - `Ctrl+`` ` 可收起/再次展开终端面板；点击终端标题栏 `×` 关闭面板后会话卡片恢复全宽；`Esc` 从终端输入框回到对话输入框。
 
+分屏浏览器面板在同一台 Win7 虚拟机（IE 8.0.7601，深色 Catppuccin Frappe 主题）中实测通过：
+
+- 点击标签栏地球图标：右侧出现「浏览器」分屏面板，标题栏徽标/工具栏/地址栏随深色主题渲染；默认导航到工作区目录
+  `file:///C:/OpenCode/workspace/`，IE 控件显示 `src`、`hello.go`、`notes.txt`、`preview.html`、`README.md` 目录列表；
+  地址栏为空时显示占位提示「输入网址或工作区文件路径，Enter 打开」；
+- 在地址栏输入工作区相对路径 `preview.html` 回车：渲染本地 HTML（标题、徽标、卡片、表格），页面脚本检测到
+  `文档模式 8` / `MSIE 8.0`（`FEATURE_BROWSER_EMULATION` 生效）；点击页面内「运行脚本」按钮显示 `JS_OK 5:15:00 PM`，
+  证明页面脚本可执行；
+- 点击页面内 `notes.txt` 链接：跳转到文本文件并显示 `TODO: verify OpenCode Win7 edition inside the VM.`，
+  地址栏自动同步为 `file:///C:/OpenCode/workspace/notes.txt`；
+- 工具栏按钮：后退回到 `preview.html`，前进再回到 `notes.txt`，刷新重新加载当前页，回到工作区按钮返回目录列表，
+  地址栏同步为 `file:///C:/OpenCode/workspace`；关闭再打开浏览器后历史保留（后退可从 `preview.html` 回到工作区目录）；
+- 分隔条拖动：向左拖宽浏览器面板后页面随窗口变宽重排、目录列表显示更多列（`Size`），向右拖窄到最小 320px；
+- 焦点位于浏览器页面内时按 `Ctrl+`` `：右侧窗格切换为「终端」面板（浏览器隐藏并保留页面/历史），再按 `Ctrl+`` ` 收起；
+  点击地球图标重新打开浏览器即恢复上次页面（`preview.html`）；
+- 点击浏览器标题栏 `×`：关闭面板，会话卡片恢复全宽；`Esc` 从地址栏回到对话输入框。
+
+![Win7 虚拟机：浏览器面板（工作区目录列表）](docs/screenshot-vm-win7-browser-open.png)
+![Win7 虚拟机：浏览器渲染 preview.html 并执行脚本（JS_OK）](docs/screenshot-vm-win7-browser-preview.png)
+![Win7 虚拟机：点击页面链接跳转到 notes.txt（地址栏同步）](docs/screenshot-vm-win7-browser-notes.png)
+![Win7 虚拟机：地址栏占位提示](docs/screenshot-vm-win7-browser-placeholder.png)
+![Win7 虚拟机：拖动分隔条加宽浏览器面板](docs/screenshot-vm-win7-browser-resized.png)
+![Win7 虚拟机：页面内按 Ctrl+` 切换为终端面板](docs/screenshot-vm-win7-browser-terminal-switch.png)
 ![Win7 虚拟机：欢迎页](docs/screenshot-vm-win7-rune-welcome.png)
 ![Win7 虚拟机：流式输出与工具卡片](docs/screenshot-vm-win7-rune-streaming.png)
 ![Win7 虚拟机：完整回答](docs/screenshot-vm-win7-rune-chat.png)
@@ -223,6 +254,8 @@ $env:PATH   = "$env:GOROOT\bin;D:\MinGW\mingw64\bin;$env:PATH"
 ![Win7 虚拟机：拖动分隔条调整终端面板宽度](docs/screenshot-vm-win7-terminal-resized.png)
 ![离屏快照：分屏终端（Rune 浅色 oc-2）](docs/screenshot-rune-terminal-light.png)
 ![离屏快照：分屏终端（深色 Catppuccin Frappe）](docs/screenshot-rune-terminal-dark.png)
+![离屏快照：分屏浏览器预览（Rune 浅色 oc-2）](docs/screenshot-rune-browser-light.png)
+![离屏快照：分屏浏览器预览（深色 Catppuccin Frappe）](docs/screenshot-rune-browser-dark.png)
 ![离屏快照：oc-2 深色模式](docs/screenshot-rune-dark-oc2.png)
 ![离屏快照：Catppuccin 深色](docs/screenshot-rune-theme-catppuccin-dark.png)
 ![离屏快照：Tokyo Night 浅色](docs/screenshot-rune-theme-tokyonight.png)
@@ -240,6 +273,7 @@ $env:PATH   = "$env:GOROOT\bin;D:\MinGW\mingw64\bin;$env:PATH"
 | `tools.go` | 内置工具（`list_directory`、`read_file`、`write_file`、`run_command`）。 |
 | `events.go` | 鼠标/键盘/滚轮/定时器事件、面板开关、命中测试、toast、分屏拖动手柄与终端滚轮。 |
 | `terminal.go` | 分屏终端面板：状态、`cmd.exe` 执行（`chcp 65001`、`cd`/`pwd`/`cls`/`exit` 内建、历史命令）、等宽自动换行与 GDI+ 绘制。 |
+| `browser.go` | 分屏浏览器预览面板：`atl.dll`/`Shell.Explorer.2`（`IWebBrowser2`）COM 调用、URL 规范化、后退/前进/刷新/工作区、地址栏与页面位置同步、`FEATURE_BROWSER_EMULATION` 设置、工具栏与快照预览绘制。 |
 | `ui_layout.go` | Rune 布局几何（标签栏/卡片/Composer/面板）、命中区域、消息布局缓存、工具摘要。 |
 | `ui_paint.go` | 全部 GDI+ 绘制：标签栏、会话卡片、对话、Markdown 块、代码块（复制按钮）、工具卡片、欢迎页、Composer、toast、会话/工作区浮层。 |
 | `markdown.go` | Markdown 块级/行内解析、CJK 断行、语法高亮（syntax token）、Inter/CommitMono 字体规格。 |
@@ -260,8 +294,13 @@ $env:PATH   = "$env:GOROOT\bin;D:\MinGW\mingw64\bin;$env:PATH"
 - 上游 `packages/desktop` 的 Rust/Rune 源码本身无法在 Win7 上编译运行（见上文证据），本客户端是使用其
   主题、字体、图标、中文文案与界面结构的 **Win7 原生移植层**，Go 源码实现界面与交互。
 - 当前覆盖了原生桌面的核心界面与功能（会话标签、面板、对话/流式/推理/代码/工具卡片、Composer、设置、复制、
-  47 套上游主题切换与深色模式、可调分屏 + 内置终端面板等），但尚未实现上游完整桌面端的全部能力（内置浏览器、
-  多终端标签、插件/技能市场、LSP、自动化任务等）；`desktopStrings` 中已包含对应中文文案，可在后续版本按需接入。
+  47 套上游主题切换与深色模式、可调分屏 + 内置终端面板、嵌入式浏览器/本地 HTML 预览面板等），但尚未实现上游完整
+  桌面端的全部能力（多终端标签、插件/技能市场、LSP、自动化任务等）；`desktopStrings` 中已包含对应中文文案，可在
+  后续版本按需接入。
+- 浏览器面板使用 Windows 7 自带的 IE/MSHTML 内核（`atl.dll` + `Shell.Explorer.2`），不是 Chromium：渲染能力取决于
+  本机 IE 版本（Win7 原版为 IE8，升级 IE11 后支持更多现代 CSS/JS）；首次打开会写入当前用户的
+  `HKCU\Software\Microsoft\Internet Explorer\Main\FeatureControl\FEATURE_BROWSER_EMULATION` 以启用最新文档模式；
+  目录列表页的「双击文件」会交由系统外壳用默认程序打开（可在地址栏直接输入文件名在面板内预览）。
 - 终端面板基于 `cmd.exe` 管道（Windows 7 无 ConPTY），是命令转录式的命令运行器，不是完整的 VT100 交互式终端模拟器
   （不支持 `vim`/`top` 等全屏交互程序、颜色转义序列与 Tab 补全）。
 - 发布包同时提供正式安装程序 `opencode-win7-setup.exe` 与便携版；安装程序未做数字签名，从网络共享/互联网下载运行时

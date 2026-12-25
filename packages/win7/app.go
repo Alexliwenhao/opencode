@@ -86,6 +86,22 @@ type App struct {
 	termScrollMax     float32
 	termFollow        bool
 	snapshotTermInput string
+
+	// Embedded browser pane (right-hand split pane hosting the system IE/ATL
+	// WebBrowser control, i.e. Shell.Explorer.2, via atl.dll).
+	browserOpen          bool
+	browserHwnd          uintptr
+	browserWB            uintptr
+	browserEditHwnd      uintptr
+	browserEditFocus     bool
+	browserURL           string
+	browserBusy          bool
+	browserErr           string
+	browserInitFailed    bool
+	browserShown         bool
+	browserPlacedRect    rectF
+	browserPoll          int
+	snapshotBrowserInput string
 }
 
 func newApp(cfg Config) *App {

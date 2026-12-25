@@ -47,9 +47,9 @@ func (a *App) maxSplitW() float32 {
 	return m
 }
 
-// curSplitW is the current width of the terminal pane (0 when closed).
+// curSplitW is the current width of the right-hand pane (0 when closed).
 func (a *App) curSplitW() float32 {
-	if !a.termOpen {
+	if !a.paneOpen() {
 		return 0
 	}
 	w := a.splitW
@@ -92,6 +92,8 @@ func (a *App) termBodyRect() rectF {
 func (a *App) toggleTerminal() {
 	a.termOpen = !a.termOpen
 	if a.termOpen {
+		// The right-hand pane hosts either the terminal or the browser.
+		a.browserOpen = false
 		if a.splitW <= 0 {
 			a.splitW = 420
 		}

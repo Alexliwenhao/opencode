@@ -77,12 +77,25 @@ Regenerate (from `packages/win7`): `python scripts/gen_from_desktop.py`
   CommitMono transcript with exit code and duration, auto-follow scrolling, wheel scrolling and a slim scrollbar.
   Built-ins: `cd`, `pwd`, `cls`, `exit`. Drag the divider between card and pane to resize (pane min 320px, card min
   520px). The pane follows the active light/dark theme.
+- **Split pane + built-in browser / preview panel**: the globe icon in the tab strip opens a right-hand "浏览器" pane
+  (sharing the right-hand slot with the terminal; they are mutually exclusive) that hosts Windows 7's built-in
+  IE/MSHTML WebBrowser control (`atl.dll` `AtlAxWin` + `Shell.Explorer.2`, `IWebBrowser2`) — no Chromium or WebView2
+  needed. The toolbar has back, forward, reload and back-to-workspace buttons; the native `EDIT` address bar accepts
+  `http://`/`https://` URLs, `file://` URLs, Windows absolute paths or workspace-relative paths (e.g. `preview.html`)
+  and opens them on Enter, showing a placeholder when empty. On first open it navigates to the workspace directory
+  listing; clicking links inside the page updates the address bar (polling `get_LocationURL` / `get_Busy`; a yellow
+  dot + "加载中…" shows while loading). On first use it writes `HKCU\...\FeatureControl\FEATURE_BROWSER_EMULATION`
+  for the installed IE version to enable the newest document mode (e.g. IE8 standards). Close with the header `×` or
+  the globe icon; drag the divider to resize (≥320px); the chrome follows the light/dark theme and browser history
+  survives closing/reopening the pane.
 - **One-click migration**: on first run imports the first OpenAI-compatible provider from an existing OpenCode
   config (`%USERPROFILE%\.config\opencode\opencode.jsonc` / `opencode.json`).
 - **Keyboard**: `Enter` send, `Shift+Enter` newline, `Ctrl+N` new session, `Ctrl+,` / `Ctrl+O` settings, `Ctrl+`` `
-  toggle terminal pane, `Esc` close panel / stop generation; mouse wheel and draggable scrollbar.
-- **Off-screen rendering**: `opencode-win7.exe -snapshot out.png [-demo] [-snapshot-view welcome|sessions|workspace|reasoning|streaming|terminal] [-theme <id>] [-dark]`
-  renders the real UI into a PNG (visual regression checks, screenshots; `terminal` shows the split terminal pane).
+  toggle the right-hand pane (terminal/browser; registered as a thread accelerator so it also works while focus is
+  inside the browser page), `Esc` close panel / stop generation; mouse wheel and draggable scrollbar.
+- **Off-screen rendering**: `opencode-win7.exe -snapshot out.png [-demo] [-snapshot-view welcome|sessions|workspace|reasoning|streaming|terminal|browser] [-theme <id>] [-dark]`
+  renders the real UI into a PNG (visual regression checks, screenshots; `terminal` / `browser` show the split
+  terminal pane and the browser preview pane).
 
 ## Installer (recommended)
 
@@ -210,6 +223,32 @@ The split terminal pane was verified on the same Win7 VM (saved dark Catppuccin 
 - `Ctrl+`` ` collapses/reopens the pane; the pane's `×` button closes it and restores the full-width card; `Esc` in the
   terminal input returns focus to the composer.
 
+The split browser pane was verified on the same Win7 VM (IE 8.0.7601, saved dark Catppuccin Frappe theme):
+
+- clicking the globe icon opens the right-hand "浏览器" pane whose badge/toolbar/address bar follow the dark theme; it
+  navigates to the workspace directory `file:///C:/OpenCode/workspace/` and IE lists `src`, `hello.go`, `notes.txt`,
+  `preview.html`, `README.md`; an empty address bar shows the placeholder "输入网址或工作区文件路径，Enter 打开";
+- typing the workspace-relative `preview.html` in the address bar renders the local HTML page (heading, chips,
+  cards, table); its script reports `文档模式 8` / `MSIE 8.0` (`FEATURE_BROWSER_EMULATION` in effect) and clicking the
+  in-page "运行脚本" button shows `JS_OK 5:15:00 PM`;
+- clicking the in-page `notes.txt` link navigates to the text file (`TODO: verify OpenCode Win7 edition inside the VM.`)
+  and the address bar syncs to `file:///C:/OpenCode/workspace/notes.txt`;
+- toolbar: back returns to `preview.html`, forward to `notes.txt`, reload reloads the page, the home button returns to
+  the workspace listing (`file:///C:/OpenCode/workspace`); after closing and reopening the pane the history is kept
+  (back goes from `preview.html` to the workspace listing);
+- dragging the divider left widens the browser pane and reflows the page (the directory listing shows more columns),
+  dragging right shrinks it to the 320px minimum;
+- with focus inside the browser page, `Ctrl+`` ` switches the right-hand slot to the terminal pane (the browser is
+  hidden with its page/history intact); pressing it again collapses the pane, and clicking the globe icon reopens
+  the browser at its last page (`preview.html`);
+- the header `×` closes the pane and restores the full-width card; `Esc` in the address bar returns to the composer.
+
+![Browser pane listing the workspace directory](docs/screenshot-vm-win7-browser-open.png)
+![preview.html rendered with script output JS_OK](docs/screenshot-vm-win7-browser-preview.png)
+![Link navigation to notes.txt with synced address bar](docs/screenshot-vm-win7-browser-notes.png)
+![Empty address bar placeholder](docs/screenshot-vm-win7-browser-placeholder.png)
+![Dragging the divider widens the browser pane](docs/screenshot-vm-win7-browser-resized.png)
+![Ctrl+` from inside the page switches to the terminal pane](docs/screenshot-vm-win7-browser-terminal-switch.png)
 ![Welcome screen in the Win7 VM](docs/screenshot-vm-win7-rune-welcome.png)
 ![Streaming and tool cards in the Win7 VM](docs/screenshot-vm-win7-rune-streaming.png)
 ![Full answer in the Win7 VM](docs/screenshot-vm-win7-rune-chat.png)
@@ -231,6 +270,8 @@ The split terminal pane was verified on the same Win7 VM (saved dark Catppuccin 
 ![Terminal pane resized 320px by dragging the divider](docs/screenshot-vm-win7-terminal-resized.png)
 ![Off-screen snapshot: split terminal (Rune light oc-2)](docs/screenshot-rune-terminal-light.png)
 ![Off-screen snapshot: split terminal (Catppuccin Frappe dark)](docs/screenshot-rune-terminal-dark.png)
+![Off-screen snapshot: split browser preview (Rune light oc-2)](docs/screenshot-rune-browser-light.png)
+![Off-screen snapshot: split browser preview (Catppuccin Frappe dark)](docs/screenshot-rune-browser-dark.png)
 ![Off-screen snapshot: oc-2 dark](docs/screenshot-rune-dark-oc2.png)
 ![Off-screen snapshot: Catppuccin dark](docs/screenshot-rune-theme-catppuccin-dark.png)
 ![Off-screen snapshot: Tokyo Night light](docs/screenshot-rune-theme-tokyonight.png)
@@ -248,6 +289,7 @@ The split terminal pane was verified on the same Win7 VM (saved dark Catppuccin 
 | `tools.go` | Built-in tools (`list_directory`, `read_file`, `write_file`, `run_command`). |
 | `events.go` | Mouse/keyboard/wheel/timer handling, panel toggling, hit testing, toasts, split divider drag and terminal wheel scrolling. |
 | `terminal.go` | Split terminal pane: state, `cmd.exe` execution (`chcp 65001`, `cd`/`pwd`/`cls`/`exit` built-ins, command history), monospace wrapping and GDI+ painting. |
+| `browser.go` | Split browser preview pane: `atl.dll`/`Shell.Explorer.2` (`IWebBrowser2`) COM calls, URL normalization, back/forward/reload/home, address bar + page location sync, `FEATURE_BROWSER_EMULATION` setup, toolbar and snapshot-preview painting. |
 | `ui_layout.go` | Rune layout geometry (tab strip/card/composer/panels), hit regions, message layout cache, tool summaries. |
 | `ui_paint.go` | All GDI+ painting: tab strip, session card, chat, Markdown blocks, code blocks (copy button), tool cards, welcome, composer, toast, sessions/workspace panels. |
 | `markdown.go` | Markdown block/inline parser, CJK-aware wrapping, syntax highlighting (theme tokens), Inter/CommitMono font specs. |
@@ -270,8 +312,14 @@ The split terminal pane was verified on the same Win7 VM (saved dark Catppuccin 
   Win7-native port using its theme, fonts, icon, strings and interface structure, implemented in Go.
 - The core native desktop surface is covered (session tabs, panels, chat/streaming/reasoning/code/tool cards,
   composer, settings, copy, welcome, 47 upstream themes + dark mode, resizable split pane + built-in terminal
-  panel), but not the entire upstream desktop feature set (embedded browser, multi-tab terminal, plugin/skill
-  marketplace, LSP, automations, ...). Their Chinese strings already sit in `desktopStrings` for future wiring.
+  panel + embedded browser/preview pane), but not the entire upstream desktop feature set (multi-tab terminal,
+  plugin/skill marketplace, LSP, automations, ...). Their Chinese strings already sit in `desktopStrings` for future
+  wiring.
+- The browser pane uses Windows 7's built-in IE/MSHTML engine (`atl.dll` + `Shell.Explorer.2`), not Chromium: rendering
+  depends on the installed IE version (stock Win7 ships IE8; installing IE11 enables more modern CSS/JS). First use
+  writes the current user's `HKCU\Software\Microsoft\Internet Explorer\Main\FeatureControl\FEATURE_BROWSER_EMULATION`
+  to enable the newest document mode; double-clicking a file in the directory listing is handled by the shell's
+  default open action (type the file name in the address bar to preview it inside the pane).
 - The terminal pane is a `cmd.exe` pipe-based command runner (Windows 7 has no ConPTY), not a full VT100 emulator:
   full-screen interactive programs (`vim`, `top`), ANSI colour sequences and Tab completion are not supported.
 - The release ships both a formal installer (`opencode-win7-setup.exe`) and the portable executable; the installer is
