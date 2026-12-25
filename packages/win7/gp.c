@@ -357,6 +357,25 @@ float gp_text_measure(void *g, void *font_handle, const wchar_t *s, int len, flo
   return w;
 }
 
+// gp_text_advance measures the tight glyph advance of s with the GDI+ generic
+// typographic format (no layout padding on either side), used to align
+// highlight boxes exactly over proportionally drawn UI text.
+float gp_text_advance(void *g, void *font_handle, const wchar_t *s, int len) {
+  GPFont *font = (GPFont *)font_handle;
+  if (!font || !g || len <= 0) return 0;
+  GpStringFormat *fmt = NULL;
+  if (GdipStringFormatGetGenericTypographic(&fmt) != Ok || !fmt) return 0;
+  RectF layout = {0, 0, 100000.0f, 1000.0f};
+  RectF box = {0, 0, 0, 0};
+  int fitted = 0, lines = 0;
+  float w = 0;
+  if (GdipMeasureString((GpGraphics *)g, s, len, font->font, &layout, fmt, &box, &fitted, &lines) == Ok) {
+    w = box.Width;
+  }
+  GdipDeleteStringFormat(fmt);
+  return w;
+}
+
 void gp_text_draw(void *g, void *font_handle, const wchar_t *s, int len, float x, float y, float w, float h,
                   uint32_t argb, int align, int trim) {
   GPFont *font = (GPFont *)font_handle;

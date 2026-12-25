@@ -62,6 +62,17 @@ type fileMatch struct {
 	End   int
 }
 
+// tableMatch is one case-insensitive find result inside the decoded table
+// view (upstream table_view.rs marks in decoded cell bytes): a rune range
+// [Start, End) on row Row, column Col of the flattened display text
+// (tableDisplayCell); the copied value stays the untouched cell text.
+type tableMatch struct {
+	Row   int
+	Col   int
+	Start int
+	End   int
+}
+
 // fileTab is one open file in the files pane (alongside the tree tab).
 type fileTab struct {
 	Path     string // workspace-relative path with forward slashes
@@ -104,6 +115,26 @@ type fileTab struct {
 	FindCalcQ   string
 	FindCalcN   int
 	FindJump    bool
+
+	// Table-view find (upstream table_view.rs text_highlights on decoded cells).
+	TableFind   []tableMatch
+	TableFindOK bool
+	TableFindQ  string
+	TableFindN  int
+}
+
+// inTableView reports whether the tab currently shows the CSV/TSV table view.
+func (t *fileTab) inTableView() bool {
+	return t != nil && t.IsTable && t.Table != nil && t.Rendered
+}
+
+// findCount is the number of matches in the active view: decoded table cells
+// in table view, source display lines otherwise.
+func (t *fileTab) findCount() int {
+	if t.inTableView() {
+		return len(t.TableFind)
+	}
+	return len(t.FindMatches)
 }
 
 // --- geometry -----------------------------------------------------------------
@@ -148,11 +179,12 @@ func (a *App) fileFindEditRect() rectF {
 	return rectF{bar.x + 30, bar.y + 3, 94, 22}
 }
 
-// fileFindShown reports whether the active tab currently shows the find bar
-// (text-like, loaded and in source view; rendered Markdown uses the source
-// view for find).
+// fileFindShown reports whether the active tab currently shows the find bar:
+// text-like, loaded and in the source view or the CSV/TSV table view (rendered
+// Markdown previews search their source view instead, like the upstream
+// FindBar switches to a findable surface).
 func fileFindShown(t *fileTab) bool {
-	return t != nil && t.FindOpen && t.Loaded && t.Err == "" && !t.Binary && !t.IsImg && !(t.Rendered && (t.IsMD || t.IsTable))
+	return t != nil && t.FindOpen && t.Loaded && t.Err == "" && !t.Binary && !t.IsImg && !(t.Rendered && t.IsMD)
 }
 
 // --- pane open/close ----------------------------------------------------------
@@ -405,7 +437,8 @@ func (a *App) bindFindEdit(t *fileTab) {
 
 // toggleFileFind toggles the floating find bar for the active file tab. In a
 // rendered Markdown preview it switches to the source view first so matches
-// can be highlighted on the monospace grid.
+// can be highlighted on the monospace grid; the CSV/TSV table view keeps its
+// decoded grid and highlights matches inside the cells (upstream table_view).
 func (a *App) toggleFileFind() {
 	if !a.filesOpen {
 		return
@@ -421,9 +454,9 @@ func (a *App) toggleFileFind() {
 		invalidate(a.hwnd)
 		return
 	}
-	if t.Rendered && (t.IsMD || t.IsTable) {
-		// Rendered Markdown previews and CSV/TSV tables search their raw
-		// source view (matches highlight on the monospace cell grid).
+	if t.Rendered && t.IsMD {
+		// Rendered Markdown previews search their raw source view (matches
+		// highlight on the monospace cell grid).
 		t.Rendered = false
 		t.Scroll = 0
 	}
@@ -461,8 +494,9 @@ func (a *App) fileFindChanged() {
 		t.FindIdx = 0
 	}
 	t.FindCalcOK = false
+	t.TableFindOK = false
 	t.ensureFileMatches()
-	if len(t.FindMatches) > 0 && t.FindIdx >= len(t.FindMatches) {
+	if n := t.findCount(); n > 0 && t.FindIdx >= n {
 		t.FindIdx = 0
 	}
 	t.FindJump = true
@@ -476,7 +510,7 @@ func (a *App) fileFindStep(dir int) {
 		return
 	}
 	t.ensureFileMatches()
-	n := len(t.FindMatches)
+	n := t.findCount()
 	if n == 0 {
 		return
 	}
@@ -516,8 +550,13 @@ func spanCells(spans []codeSpan) int {
 }
 
 // ensureFileMatches recomputes the case-insensitive find matches over the
-// display lines (tabs expanded) when the query or the content changed.
+// active view: the decoded table cells in table view, otherwise the display
+// lines (tabs expanded), when the query or the content changed.
 func (t *fileTab) ensureFileMatches() {
+	if t.inTableView() {
+		t.ensureTableMatches()
+		return
+	}
 	if t.FindCalcOK && t.FindCalcQ == t.FindQuery && t.FindCalcN == len(t.Code) {
 		return
 	}
@@ -559,6 +598,51 @@ func (t *fileTab) ensureFileMatches() {
 		}
 	}
 	if t.FindIdx < 0 || t.FindIdx >= len(t.FindMatches) {
+		t.FindIdx = 0
+	}
+}
+
+// ensureTableMatches recomputes case-insensitive find matches over the decoded
+// table cells (row by row, column by column) when the query or the table
+// changed. Matches live in flattened display text as rune ranges.
+func (t *fileTab) ensureTableMatches() {
+	tb := t.Table
+	if t.TableFindOK && t.TableFindQ == t.FindQuery && t.TableFindN == len(tb.Rows) {
+		return
+	}
+	t.TableFindOK = true
+	t.TableFindQ = t.FindQuery
+	t.TableFindN = len(tb.Rows)
+	t.TableFind = nil
+	q := strings.ToLower(t.FindQuery)
+	if q == "" {
+		t.FindIdx = 0
+		return
+	}
+	for r := 0; r < len(tb.Rows) && len(t.TableFind) < maxFileMatches; r++ {
+		for c := 0; c < len(tb.Chars) && len(t.TableFind) < maxFileMatches; c++ {
+			text := tableDisplayCell(tb.cell(r, c))
+			low := strings.ToLower(text)
+			off := 0
+			for len(t.TableFind) < maxFileMatches {
+				k := strings.Index(low[off:], q)
+				if k < 0 {
+					break
+				}
+				b0 := off + k
+				b1 := b0 + len(q)
+				if b1 > len(text) {
+					b1 = len(text)
+				}
+				t.TableFind = append(t.TableFind, tableMatch{Row: r, Col: c, Start: utf8.RuneCountInString(text[:b0]), End: utf8.RuneCountInString(text[:b1])})
+				if b1 <= off {
+					break
+				}
+				off = b1
+			}
+		}
+	}
+	if t.FindIdx < 0 || t.FindIdx >= len(t.TableFind) {
 		t.FindIdx = 0
 	}
 }
@@ -713,8 +797,10 @@ func (a *App) loadFileTab(t *fileTab) {
 	t.ScrollMax = 0
 	t.FindOpen = false
 	t.FindMatches = nil
+	t.TableFind = nil
 	t.FindIdx = 0
 	t.FindCalcOK = false
+	t.TableFindOK = false
 	t.FindJump = false
 	ws := absWorkspace(a.cfg.Workspace)
 	full, err := safeJoin(ws, filepath.FromSlash(t.Path))
@@ -817,6 +903,7 @@ func (a *App) refreshFiles() {
 			t.FindOpen = true
 			t.FindQuery = query
 			t.FindCalcOK = false
+			t.TableFindOK = false
 		}
 	}
 	a.bindFindEdit(a.activeFileTab())
@@ -1331,13 +1418,20 @@ func (a *App) paintFileViewer(g *Graphics, t *fileTab) {
 		g.restore(clip)
 		return
 	case t.IsTable && t.Table != nil && t.Rendered:
-		// CSV/TSV decoded table view (upstream table_view.rs).
+		// CSV/TSV decoded table view (upstream table_view.rs). Find runs over
+		// the decoded cells and stays in the table view.
+		if fileFindShown(t) {
+			t.ensureFileMatches()
+		}
 		a.paintFileTable(g, t, body)
 		g.restore(clip)
 		if t.ScrollMax > 0 {
 			a.paintFileScrollbar(g, body, tableTotalH(t), t.ScrollMax, t.Scroll)
 		}
 		a.paintFileTableHScrollbar(g, t, body)
+		if fileFindShown(t) {
+			a.paintFileFindBar(g, t)
+		}
 		return
 	case t.IsMD && t.Rendered:
 		innerW := body.w - 28
@@ -1581,16 +1675,26 @@ func (a *App) paintFileFindBar(g *Graphics, t *fileTab) {
 	g.strokeRound(bar.x+0.5, bar.y+0.5, bar.w-1, bar.h-1, 6, ring, 1)
 	// Magnifier (16px) at the left.
 	paintFileIconGlyph(g, "magnifier", bar.x+16, bar.y+14, colIconMuted, 1.4)
+	if a.hwnd == 0 {
+		// Off-screen snapshot: no native EDIT child exists, draw its text.
+		er := a.fileFindEditRect()
+		if t.FindQuery != "" {
+			g.text(font(uiFamily(), 12, 0), t.FindQuery, er.x+2, er.y+3, er.w-4, 18, colInk, 0, true)
+		} else {
+			g.text(font(uiFamily(), 12, 0), "查找", er.x+2, er.y+3, er.w-4, 18, colFaint, 0, true)
+		}
+	}
 	// Match counter (hidden while the field is empty, upstream chrome rule).
+	total := t.findCount()
 	if t.FindQuery != "" {
 		shown := 0
-		if len(t.FindMatches) > 0 {
+		if total > 0 {
 			shown = t.FindIdx + 1
 		}
-		cnt := itoa(shown) + "/" + itoa(len(t.FindMatches))
+		cnt := itoa(shown) + "/" + itoa(total)
 		g.text(font(uiFamily(), 11, 0), cnt, bar.x+128, bar.y+6, 42, 16, colMuted, 2, false)
 	}
-	enabled := len(t.FindMatches) > 0
+	enabled := total > 0
 	ink := colIconMuted
 	if !enabled {
 		ink = withAlpha(colIconMuted, 0x66)

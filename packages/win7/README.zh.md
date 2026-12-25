@@ -124,15 +124,19 @@ gdiplus.dll, KERNEL32.dll, msvcrt.dll
     toast「已复制单元格」（失败「无法复制此单元格」）；超过 1000 行（含表头）时只保留前 999 个数据行并在末尾显示
     「显示前 999 行，共 M 行。」提示行；列数超过 128 列或读取被截断时回退到源码视图；列超出面板宽度时底部出现横向滚动条
     （可拖动滑块、点击轨道翻页，或 `Shift+滚轮` 横向滚动），滚轮纵向滚动全部行；`源码` 切到原始 CSV 文本（带行号、语法高亮），
-    `预览` 切回表格（查找栏开启时不会遮挡表格：打开查找会自动切到源码视图）；
+    `预览` 切回表格；表格视图下查找栏保持打开并直接高亮解码后单元格内的匹配（查找栏开启时切换 `源码`/`预览`，匹配在源码行与
+    表格单元格之间切换）；
   - **源码视图**：CommitMono 等宽字体 + 行号栏 + 通用语法高亮（注释、字符串、数字、关键字），制表符按 4 空格显示，
     开启「换行」时按单元格宽度（宽字符占 2 格）软换行、续行不重复行号；关闭换行后按行横向裁切；
   - **在文件中查找**（上游 FindBar 样式，240×28 浮动在查看器右上角）：工具栏放大镜或 `Ctrl+F` 打开/关闭（在 Markdown
-    渲染预览或 CSV/TSV 表格视图下打开查找会自动切到源码视图以便高亮）；输入即实时、不区分大小写地查找当前文件，匹配项在源码网格上高亮
-    （全部匹配为淡琥珀色，当前匹配为更深的填充 + 描边，跨换行续行时按单元格映射），并自动把当前匹配滚动到视图中央；
+    渲染预览下打开查找会自动切到源码视图以便高亮；CSV/TSV 表格视图下保持在表格视图，匹配项直接高亮在解码后的单元格内，对齐上游
+    `table_view.rs` 的单元格 marks）；输入即实时、不区分大小写地查找当前文件，匹配项在源码网格或表格单元格上高亮
+    （全部匹配为淡琥珀色，当前匹配为更深的填充 + 描边；源码视图跨换行续行时按单元格映射，表格视图按比例字体精确测量前缀宽度定位），
+    源码视图自动把当前匹配行滚动到视图中央，表格视图自动纵向居中目标行并在活动匹配单元格不可见时横向滚动到该单元格；
+    查找栏下的表格单元格不注册复制命中区（避免点击查找栏透传到被遮挡的复制按钮）；
     计数显示 `当前/总数`（如 `2/11`，无匹配时 `0/0` 且上/下箭头禁用，输入为空时不显示计数）；`Enter` / 下箭头下一个，
     `Shift+Enter` / 上箭头 / `Shift+F3` 上一个，`F3` 下一个，`Esc` 或 `×` 关闭查找栏并把焦点交回对话输入框；
-    查找框支持 `Ctrl+A` 全选；每个文件标签各自保留查询与打开状态；
+    查找框支持 `Ctrl+A` 全选；每个文件标签各自保留查询与打开状态（表格视图的匹配与源码视图的匹配分别缓存，切换视图时自动切换）；
   - **图片预览**：`.png` / `.jpg` / `.jpeg` / `.gif` / `.bmp` / `.tif` / `.tiff` / `.ico` 通过 GDI+ 内置解码器显示
     （`gp_image_open` 解码并缓存句柄、`gp_image_paint` 高质量双三次缩放绘制），在面板内按比例缩放适配、居中显示并加细描边；
     工具栏语言标签为 `png`/`jpg` 等并显示像素尺寸；损坏或不受支持的图片显示「无法预览此图片」；动图/多页 TIFF 仅显示首帧；
@@ -146,13 +150,14 @@ gdiplus.dll, KERNEL32.dll, msvcrt.dll
   `Ctrl+F` 在文件面板打开/关闭「在文件中查找」、`F3` / `Shift+F3` 在查找栏开启时跳到下一个/上一个匹配，
   `Esc` 关闭查找栏/面板/停止生成；终端面板内 `Enter` 执行命令、`↑/↓` 历史命令、`Esc` 回到对话输入框；
   鼠标滚轮与滚动条拖动滚动对话，鼠标在文件面板内时滚轮滚动当前文件或文件树（表格视图下 `Shift+滚轮` 横向滚动，拖动底部横向滚动条亦可）。
-- **离屏预览**：`opencode-win7.exe -snapshot out.png [-demo] [-snapshot-view welcome|sessions|workspace|reasoning|streaming|terminal|browser|automations|extensions|files|files-md|files-code|files-find|files-image|files-table|files-table-trunc] [-theme <id>] [-dark]`
+- **离屏预览**：`opencode-win7.exe -snapshot out.png [-demo] [-snapshot-view welcome|sessions|workspace|reasoning|streaming|terminal|browser|automations|extensions|files|files-md|files-code|files-find|files-image|files-table|files-table-trunc|files-table-find] [-theme <id>] [-dark]`
   可在无显示器的情况下把真实界面渲染成 PNG（用于视觉回归测试与截图，`-theme` / `-dark` 可预览任意上游主题与深色模式，
   `terminal` / `browser` 分别展示分屏终端面板（含双标签示例）与浏览器预览面板，`automations` / `extensions`
   分别展示自动化浮层（含示例计划任务）与扩展面板，`files` / `files-md` / `files-code` 分别展示工作区文件树、
   Markdown 渲染预览（含代码块）与 Go 源码视图示例，`files-find` 展示带查找栏与匹配高亮的 Go 源码视图，
   `files-image` 展示 `assets/desktop/icon.png` 的图片预览，`files-table` 展示 CSV 解码表格（含悬停单元格的复制按钮），
-  `files-table-trunc` 展示超过 1000 行表格的末尾与「显示前 999 行，共 1004 行。」截断提示）。
+  `files-table-trunc` 展示超过 1000 行表格的末尾与「显示前 999 行，共 1004 行。」截断提示，`files-table-find` 展示表格视图内
+  查找 `er` 时单元格内的活动/被动匹配高亮与 `1/2` 计数）。
 
 ## 安装程序（推荐）
 
@@ -362,8 +367,8 @@ $env:PATH   = "$env:GOROOT\bin;D:\MinGW\mingw64\bin;$env:PATH"
 - 查找框内 `Ctrl+A` 全选查询（Win7 单行 EDIT 默认不提供）：替换为 `the` 显示 `1/1`（第 3 行 `the` 为活动高亮），
   替换为 `zzz` 显示 `0/0` 且上/下箭头变暗禁用。
 
-CSV/TSV 表格视图在同一台 Win7 虚拟机（构建 `0d59f0ef…`，工作区额外放入 `team.csv` 与 `users.csv`，在文件树中位于 `README.md`
-之后）中实测通过：
+CSV/TSV 表格视图在同一台 Win7 虚拟机（构建 `0d59f0ef…` 与加入表格内查找高亮后的构建 `fd6b25e3…`，工作区额外放入 `team.csv` 与
+`users.csv`，在文件树中位于 `README.md` 之后）中实测通过：
 
 - 点击 `team.csv`：默认以解码表格打开（`csv` 标签、`261 B · 4 行 · 5 列`），粗体表头 `name/role/team/joined`，网格线分隔，
   带引号逗号（`Core, Infra`、`New York, NY`）、中文 `核心, 平台` 与内嵌换行展平（`Arlington, VA`）均正确解码；
@@ -374,8 +379,11 @@ CSV/TSV 表格视图在同一台 Win7 虚拟机（构建 `0d59f0ef…`，工作�
   `multi-line cell`），`"""quoted"" note` 解码后的字面引号正确显示；
 - 点击「源码」：切到带行号的原始 CSV 文本（6 行，逐行显示带引号字段与内嵌换行的原始写法），工具栏变为 `预览`、`换行`、`复制` 等；
   点击「预览」切回表格视图（横向滚动复位）；
-- 表格视图下按 `Ctrl+F`：自动切到源码视图并打开右上角浮动查找栏；输入 `Arlington` 显示 `1/1`，第 5 行 `Arlington` 带活动
-  匹配高亮（琥珀色填充 + 描边），`Esc` 关闭查找栏；
+- 表格视图下按 `Ctrl+F`：查找栏直接浮在表格右上角（不切换视图，聚焦输入框带蓝色焦点环）；输入 `er` 显示 `1/3`：
+  `Engineer`（第 1 行 角色 列）中的 `er` 为琥珀色填充 + 描边的活动高亮，`Maintainer`（第 3 行）中的 `er` 为淡琥珀色被动高亮；
+  按 `Enter` → `2/3`，活动匹配跳到 `notes` 列的 `Works on, compiler`，表格自动横向滚动使 `notes` 列进入视图且 `compiler` 的 `er`
+  高亮显示；点击查找栏下箭头 → `3/3`，活动高亮回到 `Maintainer`（表格横向滚回使目标单元格可见，悬停箭头按钮高亮）；
+  按 `Esc` 关闭查找栏且单元格高亮全部消失（仍为表格视图）；再次按 `Ctrl+F` 仍在表格视图打开查找栏并保留查询 `er`（`3/3`）；
 - 点击文件树 `users.csv`：表格视图显示 `csv 717 B · 40 行 · 3 列`，滚轮纵向滚动到第 6–14 行（`paused` 行按 `i % 7 == 0` 出现），
   右侧竖向滚动条滑块同步下移，悬停的 `User 8` 单元格显示复制按钮。
 
@@ -387,7 +395,8 @@ CSV/TSV 表格视图在同一台 Win7 虚拟机（构建 `0d59f0ef…`，工作�
 ![Win7 虚拟机：CSV/TSV 表格视图（team.csv 解码表格）](docs/screenshot-vm-win7-files-table.png)
 ![Win7 虚拟机：点击表格单元格复制按钮后的 toast「已复制单元格」](docs/screenshot-vm-win7-files-table-copy.png)
 ![Win7 虚拟机：拖动横向滚动条后显示 joined 与 notes 列](docs/screenshot-vm-win7-files-table-scroll.png)
-![Win7 虚拟机：表格视图按 Ctrl+F 自动切到源码并查找 Arlington（1/1）](docs/screenshot-vm-win7-files-table-find.png)
+![Win7 虚拟机：表格视图内按 Ctrl+F 查找 er（1/3：Engineer 活动高亮、Maintainer 被动高亮）](docs/screenshot-vm-win7-files-table-find.png)
+![Win7 虚拟机：按 Enter 跳至 2/3 并自动横向滚动到 notes 列的 compiler 高亮](docs/screenshot-vm-win7-files-table-find-jump.png)
 ![Win7 虚拟机：users.csv 表格（40 行 · 3 列）滚轮纵向滚动](docs/screenshot-vm-win7-files-table-users.png)
 ![Win7 虚拟机：文件面板与终端互斥切换](docs/screenshot-vm-win7-files-terminal-exclusive.png)
 ![Win7 虚拟机：浏览器面板（工作区目录列表）](docs/screenshot-vm-win7-browser-open.png)
@@ -442,6 +451,8 @@ CSV/TSV 表格视图在同一台 Win7 虚拟机（构建 `0d59f0ef…`，工作�
 ![离屏快照：CSV 表格视图与悬停复制按钮（深色 Catppuccin Frappe）](docs/screenshot-rune-files-table-dark.png)
 ![离屏快照：表格截断提示行（Rune 浅色 oc-2）](docs/screenshot-rune-files-table-trunc-light.png)
 ![离屏快照：表格截断提示行（深色 Catppuccin Frappe）](docs/screenshot-rune-files-table-trunc-dark.png)
+![离屏快照：表格视图内查找高亮（er，1/2；Rune 浅色 oc-2）](docs/screenshot-rune-files-table-find-light.png)
+![离屏快照：表格视图内查找高亮（er，1/2；深色 Catppuccin Frappe）](docs/screenshot-rune-files-table-find-dark.png)
 ![离屏快照：分屏浏览器预览（Rune 浅色 oc-2）](docs/screenshot-rune-browser-light.png)
 ![离屏快照：分屏浏览器预览（深色 Catppuccin Frappe）](docs/screenshot-rune-browser-dark.png)
 ![离屏快照：oc-2 深色模式](docs/screenshot-rune-dark-oc2.png)
@@ -469,8 +480,8 @@ CSV/TSV 表格视图在同一台 Win7 虚拟机（构建 `0d59f0ef…`，工作�
 | `ui_layout.go` | Rune 布局几何（标签栏/卡片/Composer/面板）、命中区域、消息布局缓存、工具摘要（含「加载技能」）。 |
 | `ui_paint.go` | 全部 GDI+ 绘制：标签栏（含时钟/插头/文档图标）、会话卡片、对话、Markdown 块、代码块（复制按钮）、工具卡片、欢迎页、Composer、toast、会话/工作区/自动化/扩展浮层。 |
 | `markdown.go` | Markdown 块级/行内解析、CJK 断行、语法高亮（syntax token）、Inter/CommitMono 字体规格。 |
-| `table.go` | CSV/TSV 解码表格视图（对齐上游 `delimited.rs` / `table_view.rs`）：`fileTable` 模型、`parseDelimitedTable`（引号/转义引号/内嵌换行/CRLF、跳过空行、1000 行含表头与 128 列上限、超出后仅计数）、`tableDisplayCell`/`tableColumnW`/`tableCellChars`（48 + 7.5×字符数，原始各行最长者上限 40）、`paintFileTable`（表头粗体 + 28px 行高 + 网格、单元格裁剪绘制与悬停 24×24 复制按钮、`file_tcell`/`file_tcell_copy` 命中区、截断提示行）、横向滚动条 `tableHScrollGeometry`/`tableHScrollHit`/`paintFileTableHScrollbar`、演示表格 `demoTableTab`/`demoTableTruncTab`。 |
-| `gfx.go`、`gp.c`、`gp.h` | GDI+ flat API 绑定（私有字体注册、一次性图片绘制 `gp_image_draw`、图片句柄 `gp_image_open`/`gp_image_paint`/`gp_image_close` 与 `gpImage` 包装）、主题颜色变量、离屏 DIB。 |
+| `table.go` | CSV/TSV 解码表格视图（对齐上游 `delimited.rs` / `table_view.rs`）：`fileTable` 模型、`parseDelimitedTable`（引号/转义引号/内嵌换行/CRLF、跳过空行、1000 行含表头与 128 列上限、超出后仅计数）、`tableDisplayCell`/`tableColumnW`/`tableCellChars`（48 + 7.5×字符数，原始各行最长者上限 40）、`paintFileTable`（表头粗体 + 28px 行高 + 网格、单元格裁剪绘制与悬停 24×24 复制按钮、`file_tcell`/`file_tcell_copy` 命中区（查找栏下的单元格不注册）、单元格内查找匹配高亮（`g.advance` 精确测量前缀定位，活动匹配填充+描边）、`FindJump` 纵向居中与横向滚入活动匹配、截断提示行）、横向滚动条 `tableHScrollGeometry`/`tableHScrollHit`/`paintFileTableHScrollbar`、演示表格 `demoTableTab`/`demoTableTruncTab`。 |
+| `gfx.go`、`gp.c`、`gp.h` | GDI+ flat API 绑定（私有字体注册、一次性图片绘制 `gp_image_draw`、图片句柄 `gp_image_open`/`gp_image_paint`/`gp_image_close` 与 `gpImage` 包装、`gp_text_advance`/`Graphics.advance` 无内边距排版格式精确 advance 测量用于表格内查找高亮对齐）、主题颜色变量、离屏 DIB。 |
 | `desktop_theme_gen.go` | **自动生成**：上游 `theme.json`/`themes.json`（oc-2）解析出的 107 个浅色/深色 token、147 个调色板色、616 条 zh.json 文案。 |
 | `desktop_assets.go` | `go:embed` 内嵌上游字体与图标（InterVariable.ttf + TrueType 化后的 CommitMono TTF + icon.png），解出到 `%LOCALAPPDATA%\OpenCodeWin7\desktop-assets`。 |
 | `scripts/gen_from_desktop.py` | 从 `packages/desktop` 生成主题/文案并复制字体与图标。 |
@@ -489,19 +500,20 @@ CSV/TSV 表格视图在同一台 Win7 虚拟机（构建 `0d59f0ef…`，工作�
   主题、字体、图标、中文文案与界面结构的 **Win7 原生移植层**，Go 源码实现界面与交互。
 - 当前覆盖了原生桌面的核心界面与功能（会话标签、面板、对话/流式/推理/代码/工具卡片、Composer、设置、复制、
   47 套上游主题切换与深色模式、可调分屏 + 多标签终端面板、嵌入式浏览器/本地 HTML 预览面板、工作区文件面板
-  （文件树 / 文件标签 / Markdown 渲染预览与源码切换 / CSV/TSV 解码表格视图 / 代码查看 / 在文件中查找 / 复制路径 / 图片预览）、自动化计划任务、
+  （文件树 / 文件标签 / Markdown 渲染预览与源码切换 / CSV/TSV 解码表格视图（含表格内查找高亮）/ 代码查看 / 在文件中查找 / 复制路径 / 图片预览）、自动化计划任务、
   扩展面板（技能 / 插件 / LSP 检测）与 `load_skill` 技能加载工具），但尚未实现上游完整桌面端的全部能力，主要包括：
   - **文件面板为只读查看**：不支持在面板内编辑/保存文件（`write_file` 工具仍可写文件）、PDF/Office/视频预览、
     差异视图、工作区内跨文件查找/替换、文件监听热刷新（树在面板刷新/重启后重新读取）；文件树隐藏 `node_modules` 与 `.git`；
     读取上限 512 KB / 4000 行；已打开文件标签仅在本次运行内保留（不持久化到磁盘）；
   - **图片预览**使用 Win7 GDI+ 内置解码器（PNG/JPEG/GIF/BMP/TIFF/ICO），不支持 WebP 等需额外解码器的格式；动图/多页 TIFF
     只显示首帧；仅按面板大小自适应缩放居中，不提供手动缩放/平移/保存/复制图片；超过 6400 万像素不加载；
-  - **在文件中查找**作用于当前文件的源码视图（按等宽单元格高亮，最多 1000 处匹配）：Markdown 渲染预览或 CSV/TSV 表格视图下
-    打开查找会自动切到源码视图，预览/表格视图下不提供层内高亮；不支持正则表达式、整词/大小写匹配选项与跨文件查找；
+  - **在文件中查找**作用于当前文件的源码视图或 CSV/TSV 表格视图（最多 1000 处匹配）：Markdown 渲染预览下打开查找会自动切到
+    源码视图（渲染层内无高亮）；表格视图下查找直接在解码后的单元格内高亮（按展平显示文本匹配与定位；被省略号裁切的部分不可见）；
+    不支持正则表达式、整词/大小写匹配选项与跨文件查找；
   - **CSV/TSV 表格视图**为只读解码表格：仅支持 `.csv`（逗号）与 `.tsv`（制表符），不支持自定义分隔符、排序、筛选、公式求值或
     单元格编辑；最多保留 1000 行（含表头，超出显示截断提示行）与 128 列（超出或读取被截断时回退源码视图）；列宽按上游公式
     固定计算而非自适应面板；横向滚动仅通过拖动/点击底部横向滚动条或 `Shift+滚轮`，竖向滚动条不可拖动；单元格文本过长时以
-    省略号裁切（悬停复制得到完整解码值）；查找在表格视图下切到源码（按原始 CSV 文本匹配）；
+    省略号裁切（悬停复制得到完整解码值）；查找在表格视图下仅覆盖已保留的行（1000 行以内、128 列以内），按显示用展平文本匹配；
   - **JS/TS 插件仅列出不执行**：插件运行需要 Bun 运行时（Win7 无法运行），扩展面板只显示 `"plugin"` 配置项与
     `.opencode\plugin` 文件清单；
   - **LSP 仅做本地检测**：按工作区源码文件扩展名与 `PATH` 检测语言服务器是否安装并展示状态，尚未启动真正的语言

@@ -179,6 +179,17 @@ func renderSnapshot(path string, width, height int, demo bool, view, theme strin
 			t.Scroll = 1e9 // clamped to the bottom in paint: last rows + truncated note
 			app.fileTabs = []*fileTab{t}
 			app.fileTabActive = 1
+		case "files-table-find":
+			app.filesOpen = true
+			app.splitW = 500
+			app.editFocus = false
+			t := demoTableTab()
+			t.FindOpen = true
+			t.FindQuery = "er" // Engineer (row 1, col 1) and Maintainer (row 3, col 1)
+			t.FindIdx = 0
+			t.FindJump = true
+			app.fileTabs = []*fileTab{t}
+			app.fileTabActive = 1
 		case "browser":
 			app.browserOpen = true
 			app.splitW = 480

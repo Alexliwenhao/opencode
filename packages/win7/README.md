@@ -151,19 +151,25 @@ Regenerate (from `packages/win7`): `python scripts/gen_from_desktop.py`
     a `显示前 999 行，共 M 行。` note row; sheets wider than 128 columns or truncated reads fall back to the source
     view; when columns overflow the pane a bottom horizontal scrollbar appears (drag the thumb, click the track to
     page, or `Shift+wheel`), the wheel scrolls rows vertically; "源码" switches to the raw CSV text (line numbers,
-    syntax highlighting) and "预览" returns to the table (opening find switches to source so it never overlays the
-    table);
+    syntax highlighting) and "预览" returns to the table; the find bar stays usable in table view and highlights
+    matches directly inside decoded cells (toggling 源码/预览 with the bar open switches between source-line and
+    cell matches);
   - **Source view**: CommitMono monospace with line-number gutter and generic syntax highlighting (comments, strings,
     numbers, keywords); tabs display as 4 spaces; with "换行" on, lines soft-wrap by cell width (wide runes = 2 cells)
     without repeating line numbers on continuation rows; with wrapping off, long lines are clipped at the pane edge;
   - **Find in file** (upstream FindBar look: a 240×28 floating bar pinned 8pt from the viewer's top-right): opened and
-    closed by the toolbar magnifier or `Ctrl+F` (opening find over a rendered Markdown preview or a CSV/TSV table
-    view switches to the source view so matches can be highlighted); typing searches the current file live and case-insensitively, highlights all
-    matches on the monospace cell grid (soft amber for all matches, stronger fill + outline for the active one, mapped
-    across wrapped continuation rows) and centres the active match by scrolling; the counter shows `active/total`
-    (e.g. `2/11`; `0/0` with the step buttons dimmed when nothing matches; hidden while the field is empty); `Enter` /
-    down button next, `Shift+Enter` / up button / `Shift+F3` previous, `F3` next, `Esc` or `×` closes the bar and returns
-    focus to the composer; the field supports `Ctrl+A` select-all; each file tab keeps its own query and open state;
+    closed by the toolbar magnifier or `Ctrl+F` (opening find over a rendered Markdown preview switches to the source
+    view so matches can be highlighted; over a CSV/TSV table the table view stays and matches are highlighted directly
+    inside the decoded cells, like the upstream `table_view.rs` cell marks); typing searches the current file live and
+    case-insensitively, highlights all matches on the monospace cell grid or table cells (soft amber for all matches,
+    stronger fill + outline for the active one; mapped across wrapped continuation rows in source view, positioned by
+    exact prefix advances in the proportional table font) and centres the active match by scrolling (table view also
+    scrolls horizontally when the active match cell is off-screen; cells under the floating bar register no copy hit
+    region so clicks on the bar never fall through); the counter shows `active/total` (e.g. `2/11`; `0/0` with the step
+    buttons dimmed when nothing matches; hidden while the field is empty); `Enter` / down button next, `Shift+Enter` /
+    up button / `Shift+F3` previous, `F3` next, `Esc` or `×` closes the bar and returns focus to the composer; the
+    field supports `Ctrl+A` select-all; each file tab keeps its own query and open state (table matches and source
+    matches are cached separately and switch with the active view);
   - **Image preview**: `.png` / `.jpg` / `.jpeg` / `.gif` / `.bmp` / `.tif` / `.tiff` / `.ico` are decoded by the GDI+
     built-in codecs (`gp_image_open` caches the decoded image, `gp_image_paint` draws it with high-quality bicubic
     scaling), scaled to fit the pane, centred and outlined with a hairline border; the toolbar chip shows `png` / `jpg`
@@ -182,14 +188,15 @@ Regenerate (from `packages/win7`): `python scripts/gen_from_desktop.py`
   panel / stop generation; in the terminal pane `Enter` runs a command, `↑/↓` walks history and `Esc` returns to the
   composer; mouse wheel and draggable scrollbar; over the files pane the wheel scrolls the active file or the file tree
   (in a CSV/TSV table `Shift+wheel` scrolls horizontally, and the bottom horizontal scrollbar thumb can be dragged).
-- **Off-screen rendering**: `opencode-win7.exe -snapshot out.png [-demo] [-snapshot-view welcome|sessions|workspace|reasoning|streaming|terminal|browser|automations|extensions|files|files-md|files-code|files-find|files-image|files-table|files-table-trunc] [-theme <id>] [-dark]`
+- **Off-screen rendering**: `opencode-win7.exe -snapshot out.png [-demo] [-snapshot-view welcome|sessions|workspace|reasoning|streaming|terminal|browser|automations|extensions|files|files-md|files-code|files-find|files-image|files-table|files-table-trunc|files-table-find] [-theme <id>] [-dark]`
   renders the real UI into a PNG (visual regression checks, screenshots; `terminal` / `browser` show the split
   terminal pane (with two demo tabs) and the browser preview pane; `automations` / `extensions` show the automations
   popover (with sample scheduled tasks) and the extensions panel; `files` / `files-md` / `files-code` show the
   workspace file tree, a Markdown rendered preview (with a code block) and a Go source-view sample; `files-find` shows
   the source view with the floating find bar and match highlights; `files-image` shows the image preview of
-  `assets/desktop/icon.png`; `files-table` shows a decoded CSV table (with the hovered-cell copy button) and
-  `files-table-trunc` shows the end of a >1000-row sheet with the `显示前 999 行，共 1004 行。` note row).
+  `assets/desktop/icon.png`; `files-table` shows a decoded CSV table (with the hovered-cell copy button),
+  `files-table-trunc` shows the end of a >1000-row sheet with the `显示前 999 行，共 1004 行。` note row and
+  `files-table-find` shows in-table find for `er` with cell highlights (active + passive) and the `1/2` counter).
 
 ## Installer (recommended)
 
@@ -427,8 +434,8 @@ additionally holds `logo.png`, a copy of the embedded `icon.png`, listed between
 - `Ctrl+A` selects the whole query in the field (Win7 single-line EDIT has no built-in Ctrl+A): replacing it with `the`
   shows `1/1` (the `the` on line 3 highlighted active), replacing it with `zzz` shows `0/0` with the step arrows dimmed.
 
-The CSV/TSV table view was verified on the same Win7 VM (build `0d59f0ef…`; the workspace additionally holds `team.csv`
-and `users.csv`, listed after `README.md`):
+The CSV/TSV table view was verified on the same Win7 VM (build `0d59f0ef…`, and build `fd6b25e3…` after adding in-table
+find highlighting; the workspace additionally holds `team.csv` and `users.csv`, listed after `README.md`):
 
 - clicking `team.csv` opens the decoded table by default (`csv` chip, `261 B · 4 行 · 5 列`): bold `name/role/team/joined`
   header, hairline grid, quoted commas (`Core, Infra`, `New York, NY`), Chinese `核心, 平台` and an embedded line break
@@ -443,8 +450,14 @@ and `users.csv`, listed after `README.md`):
 - clicking `源码` switches to the raw CSV source with line numbers (6 lines showing the quoted fields and the embedded
   line break as written), the toolbar then shows `预览`, `换行`, `复制` etc.; clicking `预览` returns to the table and
   resets horizontal scroll;
-- pressing `Ctrl+F` in the table view switches to source and opens the floating find bar at the top-right; typing
-  `Arlington` shows `1/1` with the active match highlighted on line 5 (amber fill + outline); `Esc` closes the bar;
+- pressing `Ctrl+F` in the table view opens the floating find bar directly over the table (the view does not switch;
+  the focused field shows a blue focus ring); typing `er` shows `1/3`: the `er` in `Engineer` (row 1, role column) is
+  the active match (amber fill + outline) and the `er` in `Maintainer` (row 3) is a passive soft-amber match;
+  pressing `Enter` → `2/3` jumps the active match to `Works on, compiler` in the `notes` column and the table scrolls
+  horizontally so the `notes` column enters view with the `compiler` `er` highlighted; clicking the find bar's down
+  arrow → `3/3` returns the active match to `Maintainer` (the table scrolls back so the target cell is visible and the
+  arrow button shows its hover highlight); `Esc` closes the bar and clears all cell highlights (still in table view);
+  pressing `Ctrl+F` again reopens the find bar in table view with the query `er` kept (`3/3`);
 - clicking `users.csv` in the tree shows `csv 717 B · 40 行 · 3 列`; the mouse wheel scrolls down to rows 6–14 with the
   `paused` rows following `i % 7 == 0`, the vertical scrollbar thumb moves down, and the hovered `User 8` cell shows
   its copy button.
@@ -457,7 +470,8 @@ and `users.csv`, listed after `README.md`):
 ![CSV/TSV table view in the Win7 VM (decoded team.csv table)](docs/screenshot-vm-win7-files-table.png)
 ![Toast "已复制单元格" after clicking a table cell copy button in the Win7 VM](docs/screenshot-vm-win7-files-table-copy.png)
 ![Horizontal scrollbar dragged right to reveal the joined and notes columns in the Win7 VM](docs/screenshot-vm-win7-files-table-scroll.png)
-![Ctrl+F in the table view switches to source with the Arlington match (1/1) in the Win7 VM](docs/screenshot-vm-win7-files-table-find.png)
+![Ctrl+F in the table view: er found 1/3 with Engineer active and Maintainer passive highlights in the Win7 VM](docs/screenshot-vm-win7-files-table-find.png)
+![Enter jumps to 2/3 and scrolls horizontally to the compiler highlight in the notes column in the Win7 VM](docs/screenshot-vm-win7-files-table-find-jump.png)
 ![users.csv table (40 rows · 3 columns) scrolled vertically in the Win7 VM](docs/screenshot-vm-win7-files-table-users.png)
 ![Files pane and terminal pane mutual exclusion in the Win7 VM](docs/screenshot-vm-win7-files-terminal-exclusive.png)
 ![Browser pane listing the workspace directory](docs/screenshot-vm-win7-browser-open.png)
@@ -512,6 +526,8 @@ and `users.csv`, listed after `README.md`):
 ![Off-screen snapshot: CSV table view with hovered-cell copy button (Catppuccin Frappe dark)](docs/screenshot-rune-files-table-dark.png)
 ![Off-screen snapshot: table truncation note row (Rune light oc-2)](docs/screenshot-rune-files-table-trunc-light.png)
 ![Off-screen snapshot: table truncation note row (Catppuccin Frappe dark)](docs/screenshot-rune-files-table-trunc-dark.png)
+![Off-screen snapshot: in-table find highlights (er, 1/2; Rune light oc-2)](docs/screenshot-rune-files-table-find-light.png)
+![Off-screen snapshot: in-table find highlights (er, 1/2; Catppuccin Frappe dark)](docs/screenshot-rune-files-table-find-dark.png)
 ![Off-screen snapshot: split browser preview (Rune light oc-2)](docs/screenshot-rune-browser-light.png)
 ![Off-screen snapshot: split browser preview (Catppuccin Frappe dark)](docs/screenshot-rune-browser-dark.png)
 ![Off-screen snapshot: oc-2 dark](docs/screenshot-rune-dark-oc2.png)
@@ -539,8 +555,8 @@ and `users.csv`, listed after `README.md`):
 | `ui_layout.go` | Rune layout geometry (tab strip/card/composer/panels), hit regions, message layout cache, tool summaries (incl. "加载技能"). |
 | `ui_paint.go` | All GDI+ painting: tab strip (incl. clock/plug/document icons), session card, chat, Markdown blocks, code blocks (copy button), tool cards, welcome, composer, toast, sessions/workspace/automations/extensions panels. |
 | `markdown.go` | Markdown block/inline parser, CJK-aware wrapping, syntax highlighting (theme tokens), Inter/CommitMono font specs. |
-| `table.go` | CSV/TSV decoded table view (mirrors upstream `delimited.rs` / `table_view.rs`): `fileTable` model, `parseDelimitedTable` (quotes / escaped quotes / embedded line breaks / CRLF, empty-line omission, 1000-row incl. header and 128-column caps, rows past the cap counted only), `tableDisplayCell`/`tableColumnW`/`tableCellChars` (48 + 7.5 × chars from the widest raw cell line, capped at 40), `paintFileTable` (bold header + 28px rows + hairline grid, clipped cell text, hovered 24×24 copy button, `file_tcell`/`file_tcell_copy` hit regions, truncated note row), horizontal scrollbar `tableHScrollGeometry`/`tableHScrollHit`/`paintFileTableHScrollbar`, demo sheets `demoTableTab`/`demoTableTruncTab`. |
-| `gfx.go`, `gp.c`, `gp.h` | GDI+ flat-API binding (private font collection, one-shot image drawing `gp_image_draw`, image handles `gp_image_open`/`gp_image_paint`/`gp_image_close` + `gpImage` wrapper), theme colour variables, off-screen DIB. |
+| `table.go` | CSV/TSV decoded table view (mirrors upstream `delimited.rs` / `table_view.rs`): `fileTable` model, `parseDelimitedTable` (quotes / escaped quotes / embedded line breaks / CRLF, empty-line omission, 1000-row incl. header and 128-column caps, rows past the cap counted only), `tableDisplayCell`/`tableColumnW`/`tableCellChars` (48 + 7.5 × chars from the widest raw cell line, capped at 40), `paintFileTable` (bold header + 28px rows + hairline grid, clipped cell text, hovered 24×24 copy button, `file_tcell`/`file_tcell_copy` hit regions (suppressed under the find bar), in-cell find match highlights (`g.advance` exact prefix measurement; active fill + outline), `FindJump` vertical centring + horizontal scroll-into-view, truncated note row), horizontal scrollbar `tableHScrollGeometry`/`tableHScrollHit`/`paintFileTableHScrollbar`, demo sheets `demoTableTab`/`demoTableTruncTab`. |
+| `gfx.go`, `gp.c`, `gp.h` | GDI+ flat-API binding (private font collection, one-shot image drawing `gp_image_draw`, image handles `gp_image_open`/`gp_image_paint`/`gp_image_close` + `gpImage` wrapper, `gp_text_advance`/`Graphics.advance` typographic-format exact advance measurement for in-table find highlight alignment), theme colour variables, off-screen DIB. |
 | `desktop_theme_gen.go` | **Generated**: resolved `oc-2` tokens from `theme.json`/`themes.json` (107 light / 107 dark), 147 palette colours, 616 `zh.json` strings. |
 | `desktop_assets.go` | `go:embed` for upstream fonts and icon (InterVariable.ttf, TrueType-converted CommitMono TTFs, icon.png); extracts them to `%LOCALAPPDATA%\OpenCodeWin7\desktop-assets`. |
 | `scripts/gen_from_desktop.py` | Reads `packages/desktop` to generate theme/strings and copy fonts/icon. |
@@ -561,7 +577,7 @@ and `users.csv`, listed after `README.md`):
 - The core native desktop surface is covered (session tabs, panels, chat/streaming/reasoning/code/tool cards,
   composer, settings, copy, welcome, 47 upstream themes + dark mode, resizable split pane + multi-tab terminal
   panel + embedded browser/preview pane, workspace files pane (file tree / file tabs / Markdown rendered preview
-  and source toggle / CSV/TSV decoded table view / code viewer / find in file / copy path / image preview), automations, extensions panel with
+  and source toggle / CSV/TSV decoded table view with in-table find highlights / code viewer / find in file / copy path / image preview), automations, extensions panel with
   skills / plugins / LSP detection and the `load_skill` tool), but not the entire upstream desktop feature set.
   Known gaps:
   - **The files pane is read-only** — no in-pane editing/saving (`write_file` can still write files), no PDF /
@@ -571,16 +587,18 @@ and `users.csv`, listed after `README.md`):
   - **Image preview** uses the Win7 GDI+ built-in codecs (PNG/JPEG/GIF/BMP/TIFF/ICO) with no WebP or other extra
     decoders; animated GIF / multi-page TIFF show the first frame only; images are fit to the pane and centred with
     no manual zoom/pan/save/copy-image; images above 64 million pixels are not loaded;
-  - **Find in file** covers the current file's source view on the monospace cell grid (up to 1000 matches); opening
-    find over a rendered Markdown preview or a CSV/TSV table view switches to the source view (no highlight layer
-    inside the rendered preview or table); no regular expressions, whole-word or case-sensitivity toggles, and no
-    across-files search;
+  - **Find in file** covers the current file's source view or CSV/TSV table view (up to 1000 matches); opening find
+    over a rendered Markdown preview switches to the source view (no highlight layer inside the rendered preview);
+    in table view matches are highlighted inside the decoded cells (matched on the flattened display text and
+    positioned in the proportional font; parts clipped by the ellipsis are not visible); no regular expressions,
+    whole-word or case-sensitivity toggles, and no across-files search;
   - **CSV/TSV table view** is a read-only decoded table: only `.csv` (comma) and `.tsv` (tab), no custom delimiters,
     sorting, filtering, formula evaluation or cell editing; at most 1000 rows (header included; more rows show the
     truncation note) and 128 columns (wider sheets or truncated reads fall back to the source view); column widths
     use the fixed upstream formula instead of fitting the pane; horizontal scrolling only via the bottom horizontal
     scrollbar (drag thumb / click track) or `Shift+wheel` and the vertical scrollbar is not draggable; long cell text
-    is ellipsized (hover copy still yields the full decoded value); find over a table searches the raw CSV source;
+    is ellipsized (hover copy still yields the full decoded value); find in table view covers the retained rows
+    only (within 1000 rows / 128 columns) and matches the flattened display text;
   - **JS/TS plugins are listed only, not executed** — running them needs the Bun runtime, which cannot run on
     Win7; the panel shows the `"plugin"` config entries and `.opencode\plugin` files;
   - **LSP is local detection only** — relevant language servers are inferred from workspace file extensions and

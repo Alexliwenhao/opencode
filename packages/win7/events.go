@@ -479,11 +479,18 @@ func (a *App) onMouseDown(x, y int) {
 	case "file_toggle_render":
 		if t := a.fileTabByPath(r.arg); t != nil {
 			t.Rendered = !t.Rendered
-			if t.Rendered {
+			// Rendered Markdown previews close the find bar; CSV/TSV tables keep
+			// it open and switch between cell matches and source-line matches.
+			if t.Rendered && !t.IsTable {
 				t.FindOpen = false
 			}
 			t.Scroll = 0
 			t.ScrollX = 0
+			t.FindCalcOK = false
+			t.TableFindOK = false
+			if t.FindOpen {
+				t.FindJump = true
+			}
 			a.syncEditVisibility()
 			invalidate(a.hwnd)
 		}

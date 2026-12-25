@@ -452,6 +452,20 @@ func (g *Graphics) measure(f *Font, s string) (w, h float32) {
 	return float32(cw), float32(oh)
 }
 
+// advance measures the tight glyph advance of s with the GDI+ typographic
+// format (no layout padding), used to align highlight boxes with
+// proportionally drawn UI text.
+func (g *Graphics) advance(f *Font, s string) float32 {
+	if f == nil || f.ptr == nil || s == "" {
+		return 0
+	}
+	u := utf16(s)
+	if len(u) <= 1 {
+		return 0
+	}
+	return float32(C.gp_text_advance(g.ptr, f.ptr, (*C.wchar_t)(unsafe.Pointer(&u[0])), C.int(len(u)-1)))
+}
+
 func (g *Graphics) text(f *Font, s string, x, y, w, h float32, c uint32, align int, trim bool) {
 	if f == nil || f.ptr == nil || s == "" {
 		return

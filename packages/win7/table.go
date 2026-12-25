@@ -346,6 +346,59 @@ func (a *App) paintFileTable(g *Graphics, t *fileTab, body rectF) {
 		t.ScrollX = t.ScrollXMax
 	}
 
+	headF := font(uiFamily(), 12.5, 1)
+	cellF := font(uiFamily(), 12.5, 0)
+	noteF := font(uiFamily(), 11, 0)
+
+	// Find jump: bring the active table match into view when the query, the
+	// step buttons or Enter asked for it (vertical centre like the source
+	// view; horizontal only when the match cell is off-screen).
+	if fileFindShown(t) && t.FindJump {
+		t.FindJump = false
+		if t.FindIdx >= 0 && t.FindIdx < len(t.TableFind) {
+			m := t.TableFind[t.FindIdx]
+			if m.Row >= 0 && m.Row < rowsShown {
+				sc := float32(m.Row)*tableRowH - body.h/2 + tableRowH/2
+				if sc < 0 {
+					sc = 0
+				}
+				if sc > t.ScrollMax {
+					sc = t.ScrollMax
+				}
+				t.Scroll = sc
+				if m.Col >= 0 && m.Col < nCols {
+					cellX := colX[m.Col]
+					cw := colX[m.Col+1] - colX[m.Col]
+					matchX := cellX + 12
+					rowF := cellF
+					if m.Row == 0 {
+						rowF = headF
+					}
+					if m.Start > 0 {
+						runes := []rune(tableDisplayCell(tb.cell(m.Row, m.Col)))
+						if m.Start < len(runes) {
+							matchX += g.advance(rowF, string(runes[:m.Start]))
+						}
+					}
+					vis0, vis1 := t.ScrollX, t.ScrollX+body.w
+					if matchX < vis0+16 || matchX+cw > vis1-16 {
+						sx := matchX - body.w*0.25
+						if sx > cellX {
+							sx = cellX
+						}
+						if sx < 0 {
+							sx = 0
+						}
+						if sx > t.ScrollXMax {
+							sx = t.ScrollXMax
+						}
+						t.ScrollX = sx
+					}
+				}
+			}
+		}
+	}
+
 	y0 := body.y - t.Scroll
 	first := int(t.Scroll / tableRowH)
 	if first < 0 {
@@ -355,9 +408,25 @@ func (a *App) paintFileTable(g *Graphics, t *fileTab, body rectF) {
 	if last > rowCount {
 		last = rowCount
 	}
-	headF := font(uiFamily(), 12.5, 1)
-	cellF := font(uiFamily(), 12.5, 0)
-	noteF := font(uiFamily(), 11, 0)
+
+	// Find highlights: group table matches by cell for the visible rows.
+	var tmarks map[[2]int][]int
+	if fileFindShown(t) && len(t.TableFind) > 0 {
+		tmarks = make(map[[2]int][]int, 16)
+		for mi, m := range t.TableFind {
+			if m.Row >= first-1 && m.Row <= last {
+				key := [2]int{m.Row, m.Col}
+				tmarks[key] = append(tmarks[key], mi)
+			}
+		}
+	}
+	// Cell hit regions under the floating find bar are suppressed so clicks
+	// on the bar never reach a cell copy button hidden beneath it.
+	var fbar rectF
+	if fileFindShown(t) {
+		fbar = a.fileFindBarRect()
+	}
+
 	for r := first; r < last; r++ {
 		ly := y0 + float32(r)*tableRowH
 		if r == rowsShown {
@@ -396,23 +465,65 @@ func (a *App) paintFileTable(g *Graphics, t *fileTab, body rectF) {
 			// into the neighbouring column.
 			st := g.save()
 			g.clipRect(cx, ly, cw, tableRowH)
+			// Find highlights behind the text: soft amber for all matches,
+			// stronger fill + outline for the active one (same palette as the
+			// source view). Widths come from measured prefixes so proportional
+			// Inter text stays aligned.
+			if ms := tmarks[[2]int{r, c}]; len(ms) > 0 {
+				runes := []rune(val)
+				for _, mi := range ms {
+					m := t.TableFind[mi]
+					s, e := m.Start, m.End
+					if s < 0 {
+						s = 0
+					}
+					if e > len(runes) {
+						e = len(runes)
+					}
+					if e <= s {
+						continue
+					}
+					w0 := g.advance(rowF, string(runes[:s]))
+					w1 := g.advance(rowF, string(runes[:e]))
+					hx := padL + w0 - 1
+					hw := w1 - w0 + 2
+					if hx+hw > padL+textW {
+						hw = padL + textW - hx
+					}
+					if hw < 2 {
+						continue
+					}
+					if mi == t.FindIdx {
+						g.fillRect(cx+hx, ly+3, hw, tableRowH-6, withAlpha(colAmber, 0x66))
+						g.strokeRect(cx+hx, ly+3, hw, tableRowH-6, colAmber, 1.4)
+					} else {
+						g.fillRect(cx+hx, ly+3, hw, tableRowH-6, withAlpha(colAmber, 0x44))
+					}
+				}
+			}
 			g.text(rowF, val, cx+padL, ly+5, textW, 18, colInk, 0, true)
 			g.restore(st)
-			// Cell hit region (clipped to the visible body width).
+			// Cell hit region (clipped to the visible body width; skipped when
+			// it overlaps the floating find bar).
 			if tcell := intersectRect(rectF{cx, ly, cw, tableRowH}, body); tcell.w > 1 {
-				a.addRegion("file_tcell", arg, tcell)
-			}
-			if hov {
-				// 24x24 copy button at the cell's right edge (upstream cell copy).
-				btn := rectF{cx + cw - padR - 24, ly + 2, 24, 24}
-				g.fillRound(btn.x, btn.y, btn.w, btn.h, 4, colHover)
-				gx, gy := btn.x+12, btn.y+12
-				bg := colHover
-				g.strokeRound(gx-5.2, gy-4.8, 7.2, 8.4, 1.5, colIconMuted, 1.2)
-				g.fillRound(gx-1.6+1.1, gy-2.8+1.1, 7.2-2.2, 8.4-2.2, 0.9, bg)
-				g.strokeRound(gx-1.6, gy-2.8, 7.2, 8.4, 1.5, colIconMuted, 1.2)
-				if bclip := intersectRect(btn, body); bclip.w > 1 && bclip.h > 1 {
-					a.addRegion("file_tcell_copy", arg, bclip)
+				underBar := fbar.w > 0 && intersectRect(tcell, fbar).w > 0
+				if !underBar {
+					a.addRegion("file_tcell", arg, tcell)
+				}
+				if hov {
+					// 24x24 copy button at the cell's right edge (upstream cell copy).
+					btn := rectF{cx + cw - padR - 24, ly + 2, 24, 24}
+					g.fillRound(btn.x, btn.y, btn.w, btn.h, 4, colHover)
+					gx, gy := btn.x+12, btn.y+12
+					bg := colHover
+					g.strokeRound(gx-5.2, gy-4.8, 7.2, 8.4, 1.5, colIconMuted, 1.2)
+					g.fillRound(gx-1.6+1.1, gy-2.8+1.1, 7.2-2.2, 8.4-2.2, 0.9, bg)
+					g.strokeRound(gx-1.6, gy-2.8, 7.2, 8.4, 1.5, colIconMuted, 1.2)
+					if !underBar {
+						if bclip := intersectRect(btn, body); bclip.w > 1 && bclip.h > 1 {
+							a.addRegion("file_tcell_copy", arg, bclip)
+						}
+					}
 				}
 			}
 		}
