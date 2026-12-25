@@ -38,7 +38,10 @@ New-Item -ItemType Directory -Force -Path $stage | Out-Null
 Copy-Item $exe (Join-Path $stage "opencode-win7.exe")
 Copy-Item (Join-Path $pkg "README.zh.md") (Join-Path $stage "README.md")
 Copy-Item (Join-Path $pkg "config.example.json") (Join-Path $stage "config.example.json")
-Copy-Item (Join-Path $pkg "docs\screenshot-chat.png") (Join-Path $stage "screenshot-chat.png")
+# Keep the docs\screenshot-*.png layout that README.zh.md links to.
+$stageDocs = Join-Path $stage "docs"
+New-Item -ItemType Directory -Force -Path $stageDocs | Out-Null
+Get-ChildItem (Join-Path $pkg "docs") -Filter "screenshot-*.png" | Copy-Item -Destination $stageDocs
 
 $hash = (Get-FileHash -Path (Join-Path $stage "opencode-win7.exe") -Algorithm SHA256).Hash.ToLower()
 Set-Content -Path (Join-Path $stage "SHA256SUMS.txt") -Value "$hash  opencode-win7.exe" -Encoding ASCII
