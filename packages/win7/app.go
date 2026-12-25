@@ -116,6 +116,8 @@ type App struct {
 	fileTreeErr       map[string]string
 	fileTreeScroll    float32
 	fileTreeScrollMax float32
+	findEditHwnd      uintptr
+	findEditFocus     bool
 }
 
 func newApp(cfg Config) *App {

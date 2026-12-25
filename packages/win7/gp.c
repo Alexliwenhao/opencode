@@ -380,3 +380,29 @@ int gp_image_draw(void *g, const wchar_t *path, float x, float y, float w, float
   GdipDisposeImage(img);
   return 1;
 }
+
+void *gp_image_open(const wchar_t *path, int *out_w, int *out_h) {
+  if (out_w) *out_w = 0;
+  if (out_h) *out_h = 0;
+  if (!path) return NULL;
+  GpImage *img = NULL;
+  if (GdipLoadImageFromFile(path, &img) != Ok || !img) return NULL;
+  UINT w = 0, h = 0;
+  GdipGetImageWidth(img, &w);
+  GdipGetImageHeight(img, &h);
+  if (out_w) *out_w = (int)w;
+  if (out_h) *out_h = (int)h;
+  return (void *)img;
+}
+
+void gp_image_close(void *img) {
+  if (img) GdipDisposeImage((GpImage *)img);
+}
+
+int gp_image_paint(void *g, void *img, float x, float y, float w, float h) {
+  if (!g || !img) return 0;
+  GpGraphics *gr = (GpGraphics *)g;
+  GdipSetInterpolationMode(gr, InterpolationModeHighQualityBicubic);
+  GdipSetPixelOffsetMode(gr, PixelOffsetModeHighQuality);
+  return GdipDrawImageRect(gr, (GpImage *)img, x, y, w, h) == Ok ? 1 : 0;
+}

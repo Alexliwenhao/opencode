@@ -396,6 +396,49 @@ func (g *Graphics) image(path string, x, y, w, h float32) bool {
 	return C.gp_image_draw(g.ptr, (*C.wchar_t)(unsafe.Pointer(p)), C.float(x), C.float(y), C.float(w), C.float(h)) != 0
 }
 
+// gpImage is a decoded GDI+ image (PNG/JPEG/GIF/BMP/TIFF/ICO) kept open for
+// the files pane's image preview so repaints do not re-decode the file.
+type gpImage struct {
+	ptr  unsafe.Pointer
+	w, h int
+}
+
+// openGPImage decodes an image file through the GDI+ built-in codecs.
+func openGPImage(path string) *gpImage {
+	if path == "" {
+		return nil
+	}
+	p, err := syscall.UTF16PtrFromString(path)
+	if err != nil {
+		return nil
+	}
+	var w, h C.int
+	ptr := C.gp_image_open((*C.wchar_t)(unsafe.Pointer(p)), &w, &h)
+	if ptr == nil || w <= 0 || h <= 0 {
+		if ptr != nil {
+			C.gp_image_close(ptr)
+		}
+		return nil
+	}
+	return &gpImage{ptr: ptr, w: int(w), h: int(h)}
+}
+
+func (im *gpImage) free() {
+	if im != nil && im.ptr != nil {
+		C.gp_image_close(im.ptr)
+		im.ptr = nil
+	}
+}
+
+// drawGPImage paints a decoded image scaled into the given rectangle with
+// high-quality bicubic resampling.
+func (g *Graphics) drawGPImage(im *gpImage, x, y, w, h float32) bool {
+	if im == nil || im.ptr == nil {
+		return false
+	}
+	return C.gp_image_paint(g.ptr, im.ptr, C.float(x), C.float(y), C.float(w), C.float(h)) != 0
+}
+
 func (g *Graphics) measure(f *Font, s string) (w, h float32) {
 	if f == nil || f.ptr == nil || s == "" {
 		return 0, 0

@@ -19,17 +19,23 @@ import (
 //   - a workspace file tree tab ("工作区文件") with expandable folders;
 //   - file tabs (one per opened file, closable);
 //   - a viewer with a toolbar (Markdown preview/source toggle, soft wrap,
-//     copy contents) that renders Markdown with the same block renderer as the
-//     chat transcript, highlights source code with line numbers, and reports
-//     binary files without trying to decode them.
+//     copy contents, copy path, find in file) that renders Markdown with the
+//     same block renderer as the chat transcript, shows image files through
+//     GDI+ codecs, highlights source code with line numbers, and reports
+//     binary files without trying to decode them;
+//   - an upstream-style floating find bar (240x28, top-right over the content)
+//     with a native EDIT field, "1/3" match counter, prev/next and close.
 
 const (
-	maxFileBytes = 512 * 1024 // read cap for the viewer
-	maxFileLines = 4000       // source lines cap
-	maxTreeRows  = 600        // visible tree rows cap
-	fileTreeRowH = float32(26)
-	fileLineH    = float32(20)
-	fileToolbarH = float32(34)
+	maxFileBytes   = 512 * 1024 // read cap for the viewer
+	maxFileLines   = 4000       // source lines cap
+	maxTreeRows    = 600        // visible tree rows cap
+	maxFileMatches = 1000       // find matches cap per file
+	fileTreeRowH   = float32(26)
+	fileLineH      = float32(20)
+	fileToolbarH   = float32(34)
+	fileFindBarW   = float32(240) // upstream find bar chrome: 240 x 28 pt
+	fileFindBarH   = float32(28)
 )
 
 type fileEntry struct {
@@ -45,6 +51,14 @@ type fileRow struct {
 	IsDir    bool
 	Depth    int
 	Expanded bool
+}
+
+// fileMatch is one case-insensitive find result in the source view: a cell
+// range [Start, End) on display line Line (tabs expanded, wide runes = 2 cells).
+type fileMatch struct {
+	Line  int
+	Start int
+	End   int
 }
 
 // fileTab is one open file in the files pane (alongside the tree tab).
@@ -68,6 +82,21 @@ type fileTab struct {
 	MDHeight  float32
 	Scroll    float32
 	ScrollMax float32
+
+	// Image preview (PNG/JPEG/GIF/BMP/TIFF/ICO through the GDI+ codecs).
+	IsImg  bool
+	Img    *gpImage
+	ImgErr bool
+
+	// In-file find bar (floating over the viewer, upstream "查找" chrome).
+	FindOpen    bool
+	FindQuery   string
+	FindIdx     int
+	FindMatches []fileMatch
+	FindCalcOK  bool
+	FindCalcQ   string
+	FindCalcN   int
+	FindJump    bool
 }
 
 // --- geometry -----------------------------------------------------------------
@@ -92,6 +121,31 @@ func (a *App) filesBodyRect() rectF {
 		h = 40
 	}
 	return rectF{r.x + 1, top, r.w - 2, h}
+}
+
+// fileFindBarRect is the floating find bar pinned 8pt from the top-right of
+// the viewer body (mirrors upstream opencode-ui find_bar chrome: 240 x 28).
+func (a *App) fileFindBarRect() rectF {
+	body := a.filesBodyRect()
+	x := body.x + body.w - 8 - fileFindBarW
+	if x < body.x+4 {
+		x = body.x + 4
+	}
+	return rectF{x, body.y + 8, fileFindBarW, fileFindBarH}
+}
+
+// fileFindEditRect is where the native find-field EDIT child sits inside the
+// floating find bar (after the 16px magnifier icon, before the count slot).
+func (a *App) fileFindEditRect() rectF {
+	bar := a.fileFindBarRect()
+	return rectF{bar.x + 30, bar.y + 3, 94, 22}
+}
+
+// fileFindShown reports whether the active tab currently shows the find bar
+// (text-like, loaded and in source view; rendered Markdown uses the source
+// view for find).
+func fileFindShown(t *fileTab) bool {
+	return t != nil && t.FindOpen && t.Loaded && t.Err == "" && !t.Binary && !t.IsImg && !(t.IsMD && t.Rendered)
 }
 
 // --- pane open/close ----------------------------------------------------------
@@ -268,6 +322,7 @@ func (a *App) openFileInPane(rel string) {
 	if a.splitW < 420 {
 		a.splitW = 420
 	}
+	a.bindFindEdit(a.activeFileTab())
 	a.syncEditVisibility()
 	invalidate(a.hwnd)
 }
@@ -292,6 +347,8 @@ func (a *App) switchFileTab(arg string) {
 	} else if idx := a.fileTabIndex(arg); idx >= 0 {
 		a.fileTabActive = idx + 1
 	}
+	a.bindFindEdit(a.activeFileTab())
+	a.syncEditVisibility()
 	invalidate(a.hwnd)
 }
 
@@ -299,6 +356,10 @@ func (a *App) closeFileTab(arg string) {
 	idx := a.fileTabIndex(arg)
 	if idx < 0 {
 		return
+	}
+	if t := a.fileTabs[idx]; t.Img != nil {
+		t.Img.free()
+		t.Img = nil
 	}
 	a.fileTabs = append(a.fileTabs[:idx], a.fileTabs[idx+1:]...)
 	j := idx + 1 // 1-based position of the closed tab
@@ -314,7 +375,183 @@ func (a *App) closeFileTab(arg string) {
 	case a.fileTabActive > j:
 		a.fileTabActive--
 	}
+	a.bindFindEdit(a.activeFileTab())
+	a.syncEditVisibility()
 	invalidate(a.hwnd)
+}
+
+// --- in-file find -------------------------------------------------------------
+
+// bindFindEdit syncs the native find EDIT with the tab's stored query (when
+// switching tabs or reopening a tab with an active find bar).
+func (a *App) bindFindEdit(t *fileTab) {
+	if a.findEditHwnd == 0 || t == nil {
+		return
+	}
+	if getWindowText(a.findEditHwnd) != t.FindQuery {
+		setWindowText(a.findEditHwnd, t.FindQuery)
+	}
+	if t.FindQuery != "" {
+		t.FindJump = true
+	}
+}
+
+// toggleFileFind toggles the floating find bar for the active file tab. In a
+// rendered Markdown preview it switches to the source view first so matches
+// can be highlighted on the monospace grid.
+func (a *App) toggleFileFind() {
+	if !a.filesOpen {
+		return
+	}
+	t := a.activeFileTab()
+	if t == nil || !t.Loaded || t.Err != "" || t.Binary || t.IsImg {
+		return
+	}
+	if t.FindOpen {
+		t.FindOpen = false
+		a.syncEditVisibility()
+		a.focusEdit()
+		invalidate(a.hwnd)
+		return
+	}
+	if t.IsMD && t.Rendered {
+		t.Rendered = false
+		t.Scroll = 0
+	}
+	t.FindOpen = true
+	a.bindFindEdit(t)
+	a.syncEditVisibility()
+	if a.findEditHwnd != 0 {
+		setFocus(a.findEditHwnd)
+	}
+	invalidate(a.hwnd)
+}
+
+func (a *App) closeFileFind() {
+	if t := a.activeFileTab(); t != nil {
+		t.FindOpen = false
+	}
+	a.syncEditVisibility()
+	a.focusEdit()
+	invalidate(a.hwnd)
+}
+
+// fileFindChanged runs whenever the find field's text changes: the query is
+// searched live and the viewer jumps to the first match.
+func (a *App) fileFindChanged() {
+	t := a.activeFileTab()
+	if t == nil || !t.FindOpen {
+		return
+	}
+	q := ""
+	if a.findEditHwnd != 0 {
+		q = getWindowText(a.findEditHwnd)
+	}
+	if q != t.FindQuery {
+		t.FindQuery = q
+		t.FindIdx = 0
+	}
+	t.FindCalcOK = false
+	t.ensureFileMatches()
+	if len(t.FindMatches) > 0 && t.FindIdx >= len(t.FindMatches) {
+		t.FindIdx = 0
+	}
+	t.FindJump = true
+	invalidate(a.hwnd)
+}
+
+// fileFindStep moves the active match forward (+1) or backward (-1), wrapping.
+func (a *App) fileFindStep(dir int) {
+	t := a.activeFileTab()
+	if t == nil || !t.FindOpen {
+		return
+	}
+	t.ensureFileMatches()
+	n := len(t.FindMatches)
+	if n == 0 {
+		return
+	}
+	t.FindIdx = ((t.FindIdx+dir)%n + n) % n
+	t.FindJump = true
+	invalidate(a.hwnd)
+}
+
+func runeCells(r rune) int {
+	if r > 0x2E7F {
+		return 2
+	}
+	return 1
+}
+
+// cellAtByte maps a byte offset in s to a monospace cell offset.
+func cellAtByte(s string, byteIdx int) int {
+	cells := 0
+	for i, r := range s {
+		if i >= byteIdx {
+			break
+		}
+		cells += runeCells(r)
+	}
+	return cells
+}
+
+// spanCells counts the monospace cells covered by a row's spans.
+func spanCells(spans []codeSpan) int {
+	n := 0
+	for _, sp := range spans {
+		for _, r := range sp.text {
+			n += runeCells(r)
+		}
+	}
+	return n
+}
+
+// ensureFileMatches recomputes the case-insensitive find matches over the
+// display lines (tabs expanded) when the query or the content changed.
+func (t *fileTab) ensureFileMatches() {
+	if t.FindCalcOK && t.FindCalcQ == t.FindQuery && t.FindCalcN == len(t.Code) {
+		return
+	}
+	t.FindCalcOK = true
+	t.FindCalcQ = t.FindQuery
+	t.FindCalcN = len(t.Code)
+	t.FindMatches = nil
+	q := strings.ToLower(t.FindQuery)
+	if q == "" {
+		t.FindIdx = 0
+		return
+	}
+	for i, cl := range t.Code {
+		if len(t.FindMatches) >= maxFileMatches {
+			break
+		}
+		var b strings.Builder
+		for _, sp := range cl.spans {
+			b.WriteString(sp.text)
+		}
+		text := b.String()
+		low := strings.ToLower(text)
+		off := 0
+		for len(t.FindMatches) < maxFileMatches {
+			k := strings.Index(low[off:], q)
+			if k < 0 {
+				break
+			}
+			b0 := off + k
+			b1 := b0 + len(q)
+			if b1 > len(text) {
+				b1 = len(text)
+			}
+			t.FindMatches = append(t.FindMatches, fileMatch{Line: i, Start: cellAtByte(text, b0), End: cellAtByte(text, b1)})
+			if b1 <= off {
+				break
+			}
+			off = b1
+		}
+	}
+	if t.FindIdx < 0 || t.FindIdx >= len(t.FindMatches) {
+		t.FindIdx = 0
+	}
 }
 
 func (a *App) toggleFileDir(rel string) {
@@ -409,6 +646,19 @@ func isMarkdownPath(path string) bool {
 	return false
 }
 
+// isImagePath reports the image types the GDI+ built-in codecs decode (static
+// first frame for animated GIF/TIFF).
+func isImagePath(path string) bool {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".ico":
+		return true
+	}
+	return false
+}
+
+// maxImagePixels guards against decoding absurdly large images into memory.
+const maxImagePixels = 64 * 1024 * 1024
+
 func formatFileSize(n int64) string {
 	switch {
 	case n < 1024:
@@ -420,12 +670,18 @@ func formatFileSize(n int64) string {
 	}
 }
 
-// loadFileTab reads a workspace file into the tab (text, Markdown or binary).
+// loadFileTab reads a workspace file into the tab (text, Markdown, image or binary).
 func (a *App) loadFileTab(t *fileTab) {
+	if t.Img != nil {
+		t.Img.free()
+		t.Img = nil
+	}
 	t.Loaded = true
 	t.Err = ""
 	t.Binary = false
 	t.Truncated = false
+	t.IsImg = false
+	t.ImgErr = false
 	t.Content = ""
 	t.Code = nil
 	t.MDBlocks = nil
@@ -433,6 +689,11 @@ func (a *App) loadFileTab(t *fileTab) {
 	t.MDHeight = 0
 	t.Scroll = 0
 	t.ScrollMax = 0
+	t.FindOpen = false
+	t.FindMatches = nil
+	t.FindIdx = 0
+	t.FindCalcOK = false
+	t.FindJump = false
 	ws := absWorkspace(a.cfg.Workspace)
 	full, err := safeJoin(ws, filepath.FromSlash(t.Path))
 	if err != nil {
@@ -449,6 +710,23 @@ func (a *App) loadFileTab(t *fileTab) {
 		return
 	}
 	t.Size = info.Size()
+	t.Lang = langFromPath(t.Path)
+	if isImagePath(t.Path) {
+		t.IsImg = true
+		t.IsMD = false
+		t.Rendered = false
+		t.LineCount = 0
+		img := openGPImage(full)
+		if img == nil || img.w*img.h > maxImagePixels {
+			if img != nil {
+				img.free()
+			}
+			t.ImgErr = true
+			return
+		}
+		t.Img = img
+		return
+	}
 	f, err := os.Open(full)
 	if err != nil {
 		t.Err = "无法读取 " + t.Path
@@ -500,8 +778,17 @@ func (a *App) refreshFiles() {
 	a.fileTreeCache = map[string][]fileEntry{}
 	a.fileTreeErr = map[string]string{}
 	for _, t := range a.fileTabs {
+		wasFind := t.FindOpen
+		query := t.FindQuery
 		a.loadFileTab(t)
+		if wasFind {
+			t.FindOpen = true
+			t.FindQuery = query
+			t.FindCalcOK = false
+		}
 	}
+	a.bindFindEdit(a.activeFileTab())
+	a.syncEditVisibility()
 	invalidate(a.hwnd)
 }
 
@@ -552,6 +839,9 @@ func wrapCodeSpans(cl codeLine, cell, maxW float32) [][]codeSpan {
 type fileRowView struct {
 	num   int
 	spans []codeSpan
+	line  int // 0-based source line index
+	start int // starting cell within the wrapped line
+	cells int // cells covered by this row
 }
 
 // --- painting -----------------------------------------------------------------
@@ -811,23 +1101,91 @@ func paintFileToolBtn(g *Graphics, a *App, id, arg, label string, x, y float32, 
 	return btn.x
 }
 
+// paintFileIconBtn draws a compact 26x24 toolbar icon button (used for the
+// upstream icon-only toolbar actions: find in file and copy path).
+func paintFileIconBtn(g *Graphics, a *App, id, arg, icon string, x, y float32, on bool) float32 {
+	const w = float32(26)
+	btn := rectF{x - w, y, w, 24}
+	hov := a.hoverID == id && (arg == "" || a.hoverArg == arg)
+	bg := uint32(0)
+	if on {
+		bg = colLayer3
+	}
+	if hov {
+		bg = colHover
+	}
+	if bg != 0 {
+		g.fillRound(btn.x, btn.y, btn.w, btn.h, 6, bg)
+	} else {
+		g.strokeRound(btn.x+0.5, btn.y+0.5, btn.w-1, btn.h-1, 6, colLine, 1)
+	}
+	c := colMuted
+	if on || hov {
+		c = colInk
+	}
+	cx, cy := btn.x+btn.w/2, btn.y+btn.h/2
+	switch icon {
+	case "find":
+		// Magnifying glass: lens ring + diagonal handle (upstream MAGNIFYING_GLASS).
+		g.strokeEllipse(cx-4.6, cy-5.2, 7.6, 7.6, c, 1.5)
+		g.line(cx+1.4, cy+1.8, cx+4.8, cy+4.8, c, 1.8)
+	case "copy-path":
+		// Two overlapping rounded sheets (copy glyph), front sheet knocks out
+		// the back sheet's lines with the button fill so the icon stays clean.
+		fill := colSurface
+		if bg != 0 {
+			fill = bg
+		}
+		back := rectF{cx - 5.6, cy - 5.2, 7.6, 8.8}
+		front := rectF{cx - 1.8, cy - 3.2, 7.6, 8.8}
+		g.strokeRound(back.x, back.y, back.w, back.h, 1.6, c, 1.3)
+		g.fillRound(front.x+1.2, front.y+1.2, front.w-2.4, front.h-2.4, 1.0, fill)
+		g.strokeRound(front.x, front.y, front.w, front.h, 1.6, c, 1.3)
+	}
+	a.addRegion(id, arg, btn)
+	return btn.x
+}
+
+// paintFileIconGlyph draws a 16px glyph used inside the floating find bar
+// (magnifier / chevrons / close) in the given colour.
+func paintFileIconGlyph(g *Graphics, glyph string, cx, cy float32, c uint32, sw float32) {
+	switch glyph {
+	case "magnifier":
+		g.strokeEllipse(cx-4.9, cy-5.2, 7.6, 7.6, c, sw)
+		g.line(cx+1.2, cy+1.5, cx+4.6, cy+4.6, c, sw+0.3)
+	case "chevron-up":
+		g.line(cx-3.6, cy+1.6, cx, cy-2.2, c, sw)
+		g.line(cx, cy-2.2, cx+3.6, cy+1.6, c, sw)
+	case "chevron-down":
+		g.line(cx-3.6, cy-1.6, cx, cy+2.2, c, sw)
+		g.line(cx, cy+2.2, cx+3.6, cy-1.6, c, sw)
+	case "close":
+		g.line(cx-3.2, cy-3.2, cx+3.2, cy+3.2, c, sw)
+		g.line(cx+3.2, cy-3.2, cx-3.2, cy+3.2, c, sw)
+	}
+}
+
 func (a *App) paintFileViewer(g *Graphics, t *fileTab) {
 	bar := a.filesBarRect()
 	body := a.filesBodyRect()
 
 	// --- toolbar ---
 	g.fillRect(bar.x, bar.y+bar.h-1, bar.w, 1, colLineSoft)
-	// Right-side buttons (drawn right to left): 复制, 换行, 预览/源码.
+	// Right-side buttons (drawn right to left): 复制路径(icon), 复制, 换行,
+	// 查找(icon), 预览/源码. 复制/换行/查找 only apply to text-like tabs; image
+	// files keep 复制路径.
+	textLike := t.Err == "" && t.Loaded && !t.Binary && !t.IsImg
 	bx := bar.x + bar.w - 10
 	by := bar.y + 5
-	bx = paintFileToolBtn(g, a, "file_copy", t.Path, "复制", bx, by, false) - 6
-	if !t.IsMD {
-		// wrap toggle only matters for source views
-		bx = paintFileToolBtn(g, a, "file_toggle_wrap", t.Path, "换行", bx, by, t.Wrap) - 6
-	} else if !t.Rendered {
-		bx = paintFileToolBtn(g, a, "file_toggle_wrap", t.Path, "换行", bx, by, t.Wrap) - 6
+	bx = paintFileIconBtn(g, a, "file_copy_path", t.Path, "copy-path", bx, by, false) - 6
+	if textLike {
+		bx = paintFileToolBtn(g, a, "file_copy", t.Path, "复制", bx, by, false) - 6
+		if !t.IsMD || !t.Rendered {
+			bx = paintFileToolBtn(g, a, "file_toggle_wrap", t.Path, "换行", bx, by, t.Wrap) - 6
+		}
+		bx = paintFileIconBtn(g, a, "file_find", t.Path, "find", bx, by, t.FindOpen) - 6
 	}
-	if t.IsMD && t.Err == "" && !t.Binary {
+	if t.IsMD && t.Err == "" && !t.Binary && !t.IsImg {
 		label := "源码"
 		if !t.Rendered {
 			label = "预览"
@@ -838,9 +1196,16 @@ func (a *App) paintFileViewer(g *Graphics, t *fileTab) {
 	// Left: language chip + size / line info.
 	infoF := font(uiFamily(), 11, 0)
 	info := ""
-	if t.Binary {
+	switch {
+	case t.Err != "":
+	case t.IsImg:
 		info = formatFileSize(t.Size)
-	} else if t.Err == "" {
+		if t.Img != nil {
+			info += " · " + itoa(t.Img.w) + "×" + itoa(t.Img.h)
+		}
+	case t.Binary:
+		info = formatFileSize(t.Size)
+	default:
 		info = formatFileSize(t.Size)
 		if t.LineCount > 0 {
 			info += " · " + itoa(t.LineCount) + " 行"
@@ -878,6 +1243,41 @@ func (a *App) paintFileViewer(g *Graphics, t *fileTab) {
 		g.fillEllipse(body.x+18, body.y+20, 8, 8, colRed)
 		g.text(font(uiFamily(), 12.5, 0), t.Err, body.x+34, body.y+15, body.w-48, 20, colRed, 0, true)
 		g.text(font(uiFamily(), 11.5, 0), "文件需位于配置的工作目录内，且为可读取的文本文件。", body.x+18, body.y+42, body.w-36, 18, colFaint, 0, true)
+		g.restore(clip)
+		return
+	case t.IsImg:
+		if t.Img == nil || t.ImgErr {
+			g.text(font(uiFamily(), 13, 1), "无法预览此图片", body.x+20, body.y+22, body.w-40, 22, colInk, 0, true)
+			g.text(font(uiFamily(), 11.5, 0), "文件已损坏或格式不受支持（支持 PNG、JPEG、GIF、BMP、TIFF、ICO）。", body.x+20, body.y+46, body.w-40, 18, colMuted, 0, true)
+			g.restore(clip)
+			return
+		}
+		// Fit the image inside the body (never upscaling past 1:1), centred,
+		// with a hairline outline so light images stay visible on light themes.
+		pad := float32(16)
+		availW := body.w - pad*2
+		availH := body.h - pad*2
+		if availW < 40 {
+			availW = 40
+		}
+		if availH < 40 {
+			availH = 40
+		}
+		iw, ih := float32(t.Img.w), float32(t.Img.h)
+		scale := availW / iw
+		if s := availH / ih; s < scale {
+			scale = s
+		}
+		if scale > 1 {
+			scale = 1
+		}
+		dw, dh := iw*scale, ih*scale
+		dx := body.x + (body.w-dw)/2
+		dy := body.y + (body.h-dh)/2
+		t.ScrollMax = 0
+		t.Scroll = 0
+		g.strokeRound(dx-1, dy-1, dw+2, dh+2, 2, colLine, 1)
+		g.drawGPImage(t.Img, dx, dy, dw, dh)
 		g.restore(clip)
 		return
 	case t.Binary:
@@ -975,18 +1375,21 @@ func (a *App) paintFileViewer(g *Graphics, t *fileTab) {
 	if t.Wrap {
 		for i, cl := range t.Code {
 			wrapped := wrapCodeSpans(cl, cell, textW)
+			cellOff := 0
 			for j, spans := range wrapped {
 				num := 0
 				if j == 0 {
 					num = i + 1
 				}
-				rows = append(rows, fileRowView{num: num, spans: spans})
+				rc := spanCells(spans)
+				rows = append(rows, fileRowView{num: num, spans: spans, line: i, start: cellOff, cells: rc})
+				cellOff += rc
 			}
 		}
 	} else {
 		rows = make([]fileRowView, 0, len(t.Code))
 		for i, cl := range t.Code {
-			rows = append(rows, fileRowView{num: i + 1, spans: cl.spans})
+			rows = append(rows, fileRowView{num: i + 1, spans: cl.spans, line: i, cells: spanCells(cl.spans)})
 		}
 	}
 	total := float32(len(rows))*fileLineH + 16
@@ -1003,7 +1406,42 @@ func (a *App) paintFileViewer(g *Graphics, t *fileTab) {
 	if len(rows) == 0 {
 		g.text(font(uiFamily(), 12.5, 0), "空文件", body.x+18, body.y+16, body.w-36, 20, colFaint, 0, true)
 		g.restore(clip)
+		if fileFindShown(t) {
+			a.paintFileFindBar(g, t)
+		}
 		return
+	}
+	if fileFindShown(t) {
+		t.ensureFileMatches()
+		// Jump the active match into view (vertically centred) when the query,
+		// step buttons or Enter asked for it.
+		if t.FindJump {
+			t.FindJump = false
+			if len(t.FindMatches) > 0 && t.FindIdx >= 0 && t.FindIdx < len(t.FindMatches) {
+				m := t.FindMatches[t.FindIdx]
+				targetRow := -1
+				for ri := range rows {
+					row := rows[ri]
+					if row.line != m.Line {
+						continue
+					}
+					targetRow = ri
+					if m.Start >= row.start && m.Start < row.start+maxInt(row.cells, 1) {
+						break
+					}
+				}
+				if targetRow >= 0 {
+					sc := float32(8 + targetRow*int(fileLineH) - int(body.h)/2 + int(fileLineH)/2)
+					if sc < 0 {
+						sc = 0
+					}
+					if sc > t.ScrollMax {
+						sc = t.ScrollMax
+					}
+					t.Scroll = sc
+				}
+			}
+		}
 	}
 	// Gutter separator.
 	g.fillRect(body.x+gutterW+2, body.y, 1, body.h, colLineSoft)
@@ -1016,12 +1454,48 @@ func (a *App) paintFileViewer(g *Graphics, t *fileTab) {
 	if last > len(rows) {
 		last = len(rows)
 	}
+	// Find highlights: map visible line -> match indices.
+	var byLine map[int][]int
+	if fileFindShown(t) && len(t.FindMatches) > 0 {
+		byLine = make(map[int][]int, 16)
+		for mi, m := range t.FindMatches {
+			if m.Line >= first-1 && m.Line <= last {
+				byLine[m.Line] = append(byLine[m.Line], mi)
+			}
+		}
+	}
 	y0 := body.y + 8 - t.Scroll
 	for i := first; i < last; i++ {
 		row := rows[i]
 		ly := y0 + float32(i)*fileLineH
 		if row.num > 0 {
 			g.text(gutterF, itoa(row.num), body.x+4, ly+3, gutterW-8, 16, colFaint, 2, false)
+		}
+		// Highlight match cells behind the text: soft amber for all matches,
+		// stronger fill + outline for the active match.
+		if ms := byLine[row.line]; len(ms) > 0 {
+			rowEnd := row.start + row.cells
+			for _, mi := range ms {
+				m := t.FindMatches[mi]
+				s, e := m.Start, m.End
+				if s < row.start {
+					s = row.start
+				}
+				if e > rowEnd {
+					e = rowEnd
+				}
+				if e <= s {
+					continue
+				}
+				hx := textX + float32(s-row.start)*cell
+				hw := float32(e-s) * cell
+				if mi == t.FindIdx {
+					g.fillRect(hx, ly+1, hw, fileLineH-2, withAlpha(colAmber, 0x66))
+					g.strokeRect(hx, ly+1, hw, fileLineH-2, colAmber, 1.4)
+				} else {
+					g.fillRect(hx, ly+1, hw, fileLineH-2, withAlpha(colAmber, 0x44))
+				}
+			}
 		}
 		sx := textX
 		for _, sp := range row.spans {
@@ -1038,6 +1512,72 @@ func (a *App) paintFileViewer(g *Graphics, t *fileTab) {
 	}
 	g.restore(clip)
 	a.paintFileScrollbar(g, body, total, t.ScrollMax, t.Scroll)
+	if fileFindShown(t) {
+		a.paintFileFindBar(g, t)
+	}
+}
+
+// paintFileFindBar draws the upstream-style floating find bar (240x28 rounded
+// surface pinned 8pt from the viewer's top-right): magnifier glyph, the native
+// EDIT overlays the field area, "1/3" match counter, prev/next chevrons and a
+// close button.
+func (a *App) paintFileFindBar(g *Graphics, t *fileTab) {
+	bar := a.fileFindBarRect()
+	g.fillRound(bar.x+1, bar.y+2, bar.w-2, bar.h, 7, 0x16000000)
+	g.fillRound(bar.x, bar.y, bar.w, bar.h, 6, colSurface)
+	ring := colLine
+	if a.findEditFocus {
+		ring = colFocus
+	}
+	g.strokeRound(bar.x+0.5, bar.y+0.5, bar.w-1, bar.h-1, 6, ring, 1)
+	// Magnifier (16px) at the left.
+	paintFileIconGlyph(g, "magnifier", bar.x+16, bar.y+14, colIconMuted, 1.4)
+	// Match counter (hidden while the field is empty, upstream chrome rule).
+	if t.FindQuery != "" {
+		shown := 0
+		if len(t.FindMatches) > 0 {
+			shown = t.FindIdx + 1
+		}
+		cnt := itoa(shown) + "/" + itoa(len(t.FindMatches))
+		g.text(font(uiFamily(), 11, 0), cnt, bar.x+128, bar.y+6, 42, 16, colMuted, 2, false)
+	}
+	enabled := len(t.FindMatches) > 0
+	ink := colIconMuted
+	if !enabled {
+		ink = withAlpha(colIconMuted, 0x66)
+	}
+	// Prev / next / close: 20x20 buttons, 4pt right padding (bar 240 wide:
+	// prev at +176, next at +196, close at +216).
+	btnBg := func(r rectF, id string) uint32 {
+		if a.hoverID == id {
+			return colHover
+		}
+		return 0
+	}
+	prevR := rectF{bar.x + 176, bar.y + 4, 20, 20}
+	nextR := rectF{bar.x + 196, bar.y + 4, 20, 20}
+	closeR := rectF{bar.x + 216, bar.y + 4, 20, 20}
+	if bg := btnBg(prevR, "file_find_prev"); bg != 0 && enabled {
+		g.fillRound(prevR.x, prevR.y, prevR.w, prevR.h, 4, bg)
+	}
+	if bg := btnBg(nextR, "file_find_next"); bg != 0 && enabled {
+		g.fillRound(nextR.x, nextR.y, nextR.w, nextR.h, 4, bg)
+	}
+	if bg := btnBg(closeR, "file_find_close"); bg != 0 {
+		g.fillRound(closeR.x, closeR.y, closeR.w, closeR.h, 4, bg)
+	}
+	paintFileIconGlyph(g, "chevron-up", prevR.x+10, prevR.y+10, ink, 1.5)
+	paintFileIconGlyph(g, "chevron-down", nextR.x+10, nextR.y+10, ink, 1.5)
+	closeInk := colIconMuted
+	if a.hoverID == "file_find_close" {
+		closeInk = colInk
+	}
+	paintFileIconGlyph(g, "close", closeR.x+10, closeR.y+10, closeInk, 1.5)
+	if enabled {
+		a.addRegion("file_find_prev", "", prevR)
+		a.addRegion("file_find_next", "", nextR)
+	}
+	a.addRegion("file_find_close", "", closeR)
 }
 
 func (a *App) paintFileScrollbar(g *Graphics, body rectF, total, scrollMax, scroll float32) {

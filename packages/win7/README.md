@@ -129,9 +129,11 @@ Regenerate (from `packages/win7`): `python scripts/gen_from_desktop.py`
   - **Workspace tree**: shows the workspace root path, folders first then case-insensitive name order, skipping
     `node_modules` and `.git`; click a folder to expand/collapse (indented children, flattened rows capped at 600),
     click a file to open it; mouse-wheel scrolling and a slim scrollbar;
-  - **Viewer toolbar**: a language chip (`go` / `html` / `markdown` / `json` / ... from the extension) plus file size
-    and line count (e.g. `165 B · 7 行`) on the left; buttons on the right to left: `复制` (copy the whole file to the
-    clipboard with toast "已复制文件内容"), `换行` (soft-wrap toggle for source views; hidden in Markdown preview) and
+  - **Viewer toolbar**: a language chip (`go` / `html` / `markdown` / `json` / `png` / ... from the extension) plus
+    file size and line count (e.g. `165 B · 7 行`; images show dimensions such as `186 KB · 512×512`) on the left;
+    buttons on the right to left: `复制路径` (icon: copy the workspace-relative path with toast "已复制路径", upstream
+    `plugin.file.open.copyPath`), `复制` (copy the whole file to the clipboard with toast "已复制文件内容"), `换行`
+    (soft-wrap toggle for source views; hidden in Markdown preview), `查找` (magnifier icon: toggle find in file) and
     `源码` / `预览` (Markdown only: switch between rendered preview and raw source);
   - **Markdown preview**: `.md` / `.markdown` / `.mdx` open rendered by default through the same block renderer as the
     chat transcript (headings, paragraphs, lists, quotes, highlighted fenced code blocks with copy buttons — copy
@@ -139,22 +141,38 @@ Regenerate (from `packages/win7`): `python scripts/gen_from_desktop.py`
   - **Source view**: CommitMono monospace with line-number gutter and generic syntax highlighting (comments, strings,
     numbers, keywords); tabs display as 4 spaces; with "换行" on, lines soft-wrap by cell width (wide runes = 2 cells)
     without repeating line numbers on continuation rows; with wrapping off, long lines are clipped at the pane edge;
+  - **Find in file** (upstream FindBar look: a 240×28 floating bar pinned 8pt from the viewer's top-right): opened and
+    closed by the toolbar magnifier or `Ctrl+F` (opening find over a rendered Markdown preview switches to the source
+    view so matches can be highlighted); typing searches the current file live and case-insensitively, highlights all
+    matches on the monospace cell grid (soft amber for all matches, stronger fill + outline for the active one, mapped
+    across wrapped continuation rows) and centres the active match by scrolling; the counter shows `active/total`
+    (e.g. `2/11`; `0/0` with the step buttons dimmed when nothing matches; hidden while the field is empty); `Enter` /
+    down button next, `Shift+Enter` / up button / `Shift+F3` previous, `F3` next, `Esc` or `×` closes the bar and returns
+    focus to the composer; the field supports `Ctrl+A` select-all; each file tab keeps its own query and open state;
+  - **Image preview**: `.png` / `.jpg` / `.jpeg` / `.gif` / `.bmp` / `.tif` / `.tiff` / `.ico` are decoded by the GDI+
+    built-in codecs (`gp_image_open` caches the decoded image, `gp_image_paint` draws it with high-quality bicubic
+    scaling), scaled to fit the pane, centred and outlined with a hairline border; the toolbar chip shows `png` / `jpg`
+    etc. plus pixel dimensions; corrupt or unsupported images show "无法预览此图片"; animated GIF / multi-page TIFF
+    show the first frame only;
   - **Robustness**: reads are capped at 512 KB / 4000 lines (toolbar shows "已截断" and the body notes the truncation);
     binary files (NUL byte in the first 8 KB or too many invalid UTF-8 bytes) show "二进制文件 · N 字节" without
-    decoding; paths go through `safeJoin` to stay inside the workspace and read failures show an error message; the
-    viewer is read-only (no in-pane editing/saving).
+    decoding; images above 64 million pixels are not loaded; paths go through `safeJoin` to stay inside the workspace
+    and read failures show an error message; the viewer is read-only (no in-pane editing/saving).
 - **One-click migration**: on first run imports the first OpenAI-compatible provider from an existing OpenCode
   config (`%USERPROFILE%\.config\opencode\opencode.jsonc` / `opencode.json`).
 - **Keyboard**: `Enter` send, `Shift+Enter` newline, `Ctrl+N` new session, `Ctrl+,` / `Ctrl+O` settings, `Ctrl+`` `
   toggle the right-hand pane (terminal/browser), `Ctrl+P` toggle the right-hand files pane (both registered as thread
-  accelerators so they also work while focus is inside the browser page), `Esc` close panel / stop generation; in
-  the terminal pane `Enter` runs a command, `↑/↓` walks history and `Esc` returns to the composer; mouse wheel and
-  draggable scrollbar; over the files pane the wheel scrolls the active file or the file tree.
-- **Off-screen rendering**: `opencode-win7.exe -snapshot out.png [-demo] [-snapshot-view welcome|sessions|workspace|reasoning|streaming|terminal|browser|automations|extensions|files|files-md|files-code] [-theme <id>] [-dark]`
+  accelerators so they also work while focus is inside the browser page), `Ctrl+F` open/close find in file in the
+  files pane, `F3` / `Shift+F3` step to the next/previous match while the find bar is open, `Esc` close the find bar /
+  panel / stop generation; in the terminal pane `Enter` runs a command, `↑/↓` walks history and `Esc` returns to the
+  composer; mouse wheel and draggable scrollbar; over the files pane the wheel scrolls the active file or the file tree.
+- **Off-screen rendering**: `opencode-win7.exe -snapshot out.png [-demo] [-snapshot-view welcome|sessions|workspace|reasoning|streaming|terminal|browser|automations|extensions|files|files-md|files-code|files-find|files-image] [-theme <id>] [-dark]`
   renders the real UI into a PNG (visual regression checks, screenshots; `terminal` / `browser` show the split
   terminal pane (with two demo tabs) and the browser preview pane; `automations` / `extensions` show the automations
   popover (with sample scheduled tasks) and the extensions panel; `files` / `files-md` / `files-code` show the
-  workspace file tree, a Markdown rendered preview (with a code block) and a Go source-view sample).
+  workspace file tree, a Markdown rendered preview (with a code block) and a Go source-view sample; `files-find` shows
+  the source view with the floating find bar and match highlights; `files-image` shows the image preview of
+  `assets/desktop/icon.png`).
 
 ## Installer (recommended)
 
@@ -373,9 +391,30 @@ and per-span measurement drifted multi-colour spans):
   kept), and the files icon restores the files pane; the globe icon opens the browser instead, and the files icon
   restores the files pane again.
 
+Find in file, copy path and image preview were verified on the same Win7 VM (final build `a686583c…`; the workspace
+additionally holds `logo.png`, a copy of the embedded `icon.png`, listed between `hello.go` and `notes.txt`):
+
+- clicking `logo.png` in the tree shows the 512×512 icon preview (`png` chip, `186 KB · 512×512`), scaled to fit and
+  centred with a hairline outline; the toolbar keeps only the `复制路径` icon button (no `复制` / `换行` / `查找` for
+  images);
+- clicking the `复制路径` icon shows the toast "已复制路径" and pasting (`Ctrl+V`) into the composer yields `logo.png`;
+- with `README.md` open (rendered preview), `Ctrl+F` switches to the source view and opens the floating find bar at the
+  top-right (240×28: magnifier, native EDIT field, counter, up/down arrows, close `×`, focus ring when focused); typing
+  `e` immediately shows `1/11` and highlights all matches on the monospace grid (soft amber; the active match gets a
+  stronger fill plus an amber outline); `Enter` → `2/11`, `Enter` → `3/11`, `Shift+Enter` → `2/11`, `F3` → `3/11`;
+  clicking the down arrow → `4/11` (hover highlight), up arrow → `3/11`, the `×` closes the find bar and clears the
+  highlights;
+- switching back to "预览" (rendered Markdown) closes the find bar; pressing `Ctrl+F` in the rendered preview switches
+  back to source and restores the query `e` (`3/11`); the toolbar magnifier reopens the bar with the last query kept;
+  pressing `Esc` in the field closes the bar and typing `x` then lands in the composer (focus restored, then cleared);
+- `Ctrl+A` selects the whole query in the field (Win7 single-line EDIT has no built-in Ctrl+A): replacing it with `the`
+  shows `1/1` (the `the` on line 3 highlighted active), replacing it with `zzz` shows `0/0` with the step arrows dimmed.
+
 ![Files pane with the workspace file tree in the Win7 VM](docs/screenshot-vm-win7-files-tree.png)
 ![README.md rendered Markdown preview in the Win7 VM](docs/screenshot-vm-win7-files-markdown.png)
 ![README.md source view in the Win7 VM (CommitMono, line numbers, highlighting, wrapping)](docs/screenshot-vm-win7-files-source.png)
+![Find in file in the Win7 VM (floating find bar and match highlights over the README source view)](docs/screenshot-vm-win7-files-find.png)
+![Image preview in the Win7 VM (logo.png, 512×512)](docs/screenshot-vm-win7-files-image.png)
 ![Files pane and terminal pane mutual exclusion in the Win7 VM](docs/screenshot-vm-win7-files-terminal-exclusive.png)
 ![Browser pane listing the workspace directory](docs/screenshot-vm-win7-browser-open.png)
 ![preview.html rendered with script output JS_OK](docs/screenshot-vm-win7-browser-preview.png)
@@ -421,6 +460,10 @@ and per-span measurement drifted multi-colour spans):
 ![Off-screen snapshot: Markdown rendered preview (Catppuccin Frappe dark)](docs/screenshot-rune-files-md-dark.png)
 ![Off-screen snapshot: Go source view (Rune light oc-2)](docs/screenshot-rune-files-code-light.png)
 ![Off-screen snapshot: Go source view (Catppuccin Frappe dark)](docs/screenshot-rune-files-code-dark.png)
+![Off-screen snapshot: find in file with match highlights (Rune light oc-2)](docs/screenshot-rune-files-find-light.png)
+![Off-screen snapshot: find in file with match highlights (Catppuccin Frappe dark)](docs/screenshot-rune-files-find-dark.png)
+![Off-screen snapshot: image preview (Rune light oc-2)](docs/screenshot-rune-files-image-light.png)
+![Off-screen snapshot: image preview (Catppuccin Frappe dark)](docs/screenshot-rune-files-image-dark.png)
 ![Off-screen snapshot: split browser preview (Rune light oc-2)](docs/screenshot-rune-browser-light.png)
 ![Off-screen snapshot: split browser preview (Catppuccin Frappe dark)](docs/screenshot-rune-browser-dark.png)
 ![Off-screen snapshot: oc-2 dark](docs/screenshot-rune-dark-oc2.png)
@@ -444,11 +487,11 @@ and per-span measurement drifted multi-colour spans):
 | `automations.go` | Automation model and `automations.json` persistence, interval/daily schedule computation, once-per-second `tickAutomations` scheduler and `fireAutomation` (reuses the normal agent loop), popover painting. |
 | `automation_dialog.go` | Modal automation editor (`AutomationWindow`, 580×548): native EDIT fields for name/interval/daily time/prompt, live next-run preview, validation hints, Save / Cancel / Delete automation. |
 | `extensions.go` | Extensions panel: skill discovery (workspace and home `.opencode`/`.claude`/`.agents` `skills` + `SKILL.md` frontmatter), plugin inventory (`"plugin"` array in `opencode.json(c)` and `.opencode\plugin` files), LSP detection (source-file counts by extension + `PATH` lookup of server binaries), popover painting. |
-| `files.go` | Workspace files pane (third right-hand split pane): `fileTab` state and multi-file tabs, `readTreeDir`/`fileTreeRows` cached tree (skips `node_modules`/`.git`, 600-row cap), `loadFileTab` (512 KB / 4000-line cap, `binaryLikely` detection, tab expansion, `highlightCode`), `langFromPath`/`formatFileSize`, Markdown preview (reuses `parseMarkdownBlocks`/`paintBlocks`, keeps only visible copy buttons) and source view (line-number gutter, `wrapCodeSpans` cell-based soft wrapping, sentinel-glyph advance measurement to cancel Win7 GDI+ span drift), toolbar (source/preview, wrap, copy), tree/viewer painting and scrollbars. |
+| `files.go` | Workspace files pane (third right-hand split pane): `fileTab` state and multi-file tabs, `readTreeDir`/`fileTreeRows` cached tree (skips `node_modules`/`.git`, 600-row cap), `loadFileTab` (512 KB / 4000-line cap, `binaryLikely` detection, tab expansion, `highlightCode`, images via `openGPImage`), `langFromPath`/`formatFileSize`/`isImagePath`, Markdown preview (reuses `parseMarkdownBlocks`/`paintBlocks`, keeps only visible copy buttons) and source view (line-number gutter, `wrapCodeSpans` cell-based soft wrapping, sentinel-glyph advance measurement to cancel Win7 GDI+ span drift), image preview (fit-to-pane, centred, hairline outline), toolbar (copy path, copy, wrap, find, source/preview; icon buttons via `paintFileIconBtn`), find in file (`ensureFileMatches` case-insensitive matching + cell mapping, `toggleFileFind`/`closeFileFind`/`fileFindChanged`/`fileFindStep`, floating `paintFileFindBar` with `n/total` counter, prev/next, close, match highlights and scroll-to-centre), tree/viewer painting and scrollbars. |
 | `ui_layout.go` | Rune layout geometry (tab strip/card/composer/panels), hit regions, message layout cache, tool summaries (incl. "加载技能"). |
 | `ui_paint.go` | All GDI+ painting: tab strip (incl. clock/plug/document icons), session card, chat, Markdown blocks, code blocks (copy button), tool cards, welcome, composer, toast, sessions/workspace/automations/extensions panels. |
 | `markdown.go` | Markdown block/inline parser, CJK-aware wrapping, syntax highlighting (theme tokens), Inter/CommitMono font specs. |
-| `gfx.go`, `gp.c`, `gp.h` | GDI+ flat-API binding (private font collection, PNG drawing), theme colour variables, off-screen DIB. |
+| `gfx.go`, `gp.c`, `gp.h` | GDI+ flat-API binding (private font collection, one-shot image drawing `gp_image_draw`, image handles `gp_image_open`/`gp_image_paint`/`gp_image_close` + `gpImage` wrapper), theme colour variables, off-screen DIB. |
 | `desktop_theme_gen.go` | **Generated**: resolved `oc-2` tokens from `theme.json`/`themes.json` (107 light / 107 dark), 147 palette colours, 616 `zh.json` strings. |
 | `desktop_assets.go` | `go:embed` for upstream fonts and icon (InterVariable.ttf, TrueType-converted CommitMono TTFs, icon.png); extracts them to `%LOCALAPPDATA%\OpenCodeWin7\desktop-assets`. |
 | `scripts/gen_from_desktop.py` | Reads `packages/desktop` to generate theme/strings and copy fonts/icon. |
@@ -469,12 +512,19 @@ and per-span measurement drifted multi-colour spans):
 - The core native desktop surface is covered (session tabs, panels, chat/streaming/reasoning/code/tool cards,
   composer, settings, copy, welcome, 47 upstream themes + dark mode, resizable split pane + multi-tab terminal
   panel + embedded browser/preview pane, workspace files pane (file tree / file tabs / Markdown rendered preview
-  and source toggle / code viewer), automations, extensions panel with skills / plugins / LSP detection and the
-  `load_skill` tool), but not the entire upstream desktop feature set. Known gaps:
-  - **The files pane is read-only** — no in-pane editing/saving (`write_file` can still write files), no image /
-    PDF / Office / video preview, no diff view, no workspace-wide find/replace, no file-watcher hot refresh (the
-    tree is re-read when the pane is refreshed or the app restarts); the tree hides `node_modules` and `.git`;
+  and source toggle / code viewer / find in file / copy path / image preview), automations, extensions panel with
+  skills / plugins / LSP detection and the `load_skill` tool), but not the entire upstream desktop feature set.
+  Known gaps:
+  - **The files pane is read-only** — no in-pane editing/saving (`write_file` can still write files), no PDF /
+    Office / video preview, no diff view, no workspace-wide find/replace across files, no file-watcher hot refresh
+    (the tree is re-read when the pane is refreshed or the app restarts); the tree hides `node_modules` and `.git`;
     reads are capped at 512 KB / 4000 lines; open file tabs live for the current run only (not persisted);
+  - **Image preview** uses the Win7 GDI+ built-in codecs (PNG/JPEG/GIF/BMP/TIFF/ICO) with no WebP or other extra
+    decoders; animated GIF / multi-page TIFF show the first frame only; images are fit to the pane and centred with
+    no manual zoom/pan/save/copy-image; images above 64 million pixels are not loaded;
+  - **Find in file** covers the current file's source view on the monospace cell grid (up to 1000 matches); opening
+    find over a rendered Markdown preview switches to the source view (no highlight layer inside the rendered
+    preview); no regular expressions, whole-word or case-sensitivity toggles, and no across-files search;
   - **JS/TS plugins are listed only, not executed** — running them needs the Bun runtime, which cannot run on
     Win7; the panel shows the `"plugin"` config entries and `.opencode\plugin` files;
   - **LSP is local detection only** — relevant language servers are inferred from workspace file extensions and

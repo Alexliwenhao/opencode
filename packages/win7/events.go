@@ -57,6 +57,15 @@ func (a *App) syncEditVisibility() {
 			showWindow(a.browserEditHwnd, 0)
 		}
 	}
+	if a.findEditHwnd != 0 {
+		if a.filesOpen && fileFindShown(a.activeFileTab()) {
+			r := a.fileFindEditRect()
+			moveWindow(a.findEditHwnd, int32(r.x), int32(r.y), int32(r.w), int32(r.h))
+			showWindow(a.findEditHwnd, swShow)
+		} else {
+			showWindow(a.findEditHwnd, 0)
+		}
+	}
 	a.placeBrowserWindow()
 }
 
@@ -180,7 +189,8 @@ func (a *App) onMouseMove(x, y int) {
 			"toggle_automations", "toggle_extensions", "auto_new", "auto_toggle", "auto_run", "auto_edit", "auto_delete",
 			"ext_skill", "ext_plugin", "ext_lsp", "ext_refresh",
 			"toggle_files", "files_close", "file_tab", "file_tab_close", "file_row",
-			"file_toggle_render", "file_toggle_wrap", "file_copy", "ws_open_file", "ws_browse":
+			"file_toggle_render", "file_toggle_wrap", "file_copy", "ws_open_file", "ws_browse",
+			"file_copy_path", "file_find", "file_find_prev", "file_find_next", "file_find_close":
 			setCursorHandle(loadCursor(idcHand))
 		default:
 			setCursorHandle(loadCursor(idcArrow))
@@ -409,13 +419,20 @@ func (a *App) onMouseDown(x, y int) {
 	case "file_toggle_render":
 		if t := a.fileTabByPath(r.arg); t != nil {
 			t.Rendered = !t.Rendered
+			if t.Rendered {
+				t.FindOpen = false
+			}
 			t.Scroll = 0
+			a.syncEditVisibility()
 			invalidate(a.hwnd)
 		}
 	case "file_toggle_wrap":
 		if t := a.fileTabByPath(r.arg); t != nil {
 			t.Wrap = !t.Wrap
 			t.Scroll = 0
+			if t.FindOpen {
+				t.FindJump = true
+			}
 			invalidate(a.hwnd)
 		}
 	case "file_copy":
@@ -426,6 +443,28 @@ func (a *App) onMouseDown(x, y int) {
 				a.showToast("复制失败")
 			}
 		}
+	case "file_copy_path":
+		if t := a.fileTabByPath(r.arg); t != nil {
+			if setClipboard(t.Path) {
+				a.showToast("已复制路径")
+			} else {
+				a.showToast("复制失败")
+			}
+		}
+	case "file_find":
+		a.toggleFileFind()
+	case "file_find_prev":
+		a.fileFindStep(-1)
+		if a.findEditHwnd != 0 {
+			setFocus(a.findEditHwnd)
+		}
+	case "file_find_next":
+		a.fileFindStep(1)
+		if a.findEditHwnd != 0 {
+			setFocus(a.findEditHwnd)
+		}
+	case "file_find_close":
+		a.closeFileFind()
 	case "ws_open_file":
 		a.panelOpen = ""
 		if a.isWorkspaceDir(r.arg) {
@@ -573,7 +612,29 @@ func (a *App) onKey(vk int) {
 		a.toggleTerminal()
 		return
 	}
+	if ctrl && vk == 'F' { // Ctrl+F opens the in-file find bar in the files pane
+		a.toggleFileFind()
+		return
+	}
+	if vk == 0x72 { // F3: step to the next / previous find match
+		if a.filesOpen {
+			if t := a.activeFileTab(); t != nil && t.FindOpen {
+				if getKeyState(vkShift)&0x8000 != 0 {
+					a.fileFindStep(-1)
+				} else {
+					a.fileFindStep(1)
+				}
+				return
+			}
+		}
+	}
 	if vk == vkEscape {
+		if a.filesOpen {
+			if t := a.activeFileTab(); t != nil && t.FindOpen {
+				a.closeFileFind()
+				return
+			}
+		}
 		if a.panelOpen != "" {
 			a.panelOpen = ""
 			invalidate(a.hwnd)

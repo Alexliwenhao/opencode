@@ -145,6 +145,24 @@ func renderSnapshot(path string, width, height int, demo bool, view, theme strin
 			app.editFocus = false
 			app.fileTabs = []*fileTab{demoCodeTab()}
 			app.fileTabActive = 1
+		case "files-find":
+			app.filesOpen = true
+			app.splitW = 460
+			app.editFocus = false
+			t := demoCodeTab()
+			t.FindOpen = true
+			t.FindQuery = "name"
+			t.FindIdx = 1
+			app.fileTabs = []*fileTab{t}
+			app.fileTabActive = 1
+		case "files-image":
+			app.filesOpen = true
+			app.splitW = 460
+			app.editFocus = false
+			t := &fileTab{Path: "packages/win7/assets/desktop/icon.png", Wrap: true}
+			app.loadFileTab(t)
+			app.fileTabs = []*fileTab{t}
+			app.fileTabActive = 1
 		case "browser":
 			app.browserOpen = true
 			app.splitW = 480

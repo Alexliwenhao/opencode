@@ -11,6 +11,7 @@ const (
 	editControlID        = 101
 	termEditControlID    = 102
 	browserEditControlID = 103
+	findEditControlID    = 104
 	cmdToggleTerminal    = 40001
 	cmdToggleFiles       = 40002
 )
@@ -21,6 +22,7 @@ var (
 	editOldProc        uintptr
 	termEditOldProc    uintptr
 	browserEditOldProc uintptr
+	findEditOldProc    uintptr
 	swallowEnter       bool
 
 	mainWndProcPtr = syscall.NewCallback(mainWndProc)
@@ -146,11 +148,14 @@ func paintEditPlaceholder(hwnd uintptr) {
 func editWindowProc(hwnd, msg, wparam, lparam uintptr) uintptr {
 	isTerm := appRef != nil && hwnd == appRef.termEditHwnd
 	isBrowser := appRef != nil && hwnd == appRef.browserEditHwnd
+	isFind := appRef != nil && hwnd == appRef.findEditHwnd
 	oldProc := editOldProc
 	if isTerm {
 		oldProc = termEditOldProc
 	} else if isBrowser {
 		oldProc = browserEditOldProc
+	} else if isFind {
+		oldProc = findEditOldProc
 	}
 	if msg == wmPaint {
 		r := callWindowProc(oldProc, hwnd, msg, wparam, lparam)
@@ -188,7 +193,7 @@ func editWindowProc(hwnd, msg, wparam, lparam uintptr) uintptr {
 				case 0xC0:
 					appRef.toggleTerminal()
 					return 0
-				case 'N', 'O', 0xBC, 0xBE:
+				case 'N', 'O', 0xBC, 0xBE, 'F':
 					appRef.onKey(int(wparam))
 					return 0
 				}
@@ -211,6 +216,47 @@ func editWindowProc(hwnd, msg, wparam, lparam uintptr) uintptr {
 			}
 			if ctrl && appRef != nil {
 				switch wparam {
+				case 0xC0, 'N', 'O', 0xBC, 0xBE, 'F':
+					appRef.onKey(int(wparam))
+					return 0
+				}
+			}
+			break
+		}
+		if isFind {
+			// Upstream find bar keys: Enter steps forward, Shift+Enter steps
+			// back, Esc closes the bar (back to the composer).
+			switch wparam {
+			case vkReturn:
+				swallowEnter = true
+				if appRef != nil {
+					if shift {
+						appRef.fileFindStep(-1)
+					} else {
+						appRef.fileFindStep(1)
+					}
+				}
+				return 0
+			case vkEscape:
+				if appRef != nil {
+					appRef.closeFileFind()
+				}
+				return 0
+			case 0x72: // F3: next match (Shift+F3: previous)
+				if appRef != nil && !ctrl {
+					if shift {
+						appRef.fileFindStep(-1)
+					} else {
+						appRef.fileFindStep(1)
+					}
+					return 0
+				}
+			}
+			if ctrl && appRef != nil {
+				switch wparam {
+				case 'A': // Win7 single-line EDIT has no Ctrl+A: select the whole query
+					sendMessage(hwnd, 0x00B1, 0, ^uintptr(0)) // EM_SETSEL(0, -1)
+					return 0
 				case 0xC0, 'N', 'O', 0xBC, 0xBE:
 					appRef.onKey(int(wparam))
 					return 0
@@ -228,7 +274,7 @@ func editWindowProc(hwnd, msg, wparam, lparam uintptr) uintptr {
 		swallowEnter = false
 		if ctrl && appRef != nil {
 			switch wparam {
-			case 'N', 'O', 0xBC, 0xBE, 0xC0:
+			case 'N', 'O', 0xBC, 0xBE, 0xC0, 'F':
 				appRef.onKey(int(wparam))
 				return 0
 			}
@@ -254,6 +300,8 @@ func editWindowProc(hwnd, msg, wparam, lparam uintptr) uintptr {
 				appRef.termEditFocus = true
 			} else if isBrowser {
 				appRef.browserEditFocus = true
+			} else if isFind {
+				appRef.findEditFocus = true
 			} else {
 				appRef.editFocus = true
 			}
@@ -266,6 +314,8 @@ func editWindowProc(hwnd, msg, wparam, lparam uintptr) uintptr {
 				appRef.termEditFocus = false
 			} else if isBrowser {
 				appRef.browserEditFocus = false
+			} else if isFind {
+				appRef.findEditFocus = false
 			} else {
 				appRef.editFocus = false
 			}
@@ -282,6 +332,12 @@ func editWindowProc(hwnd, msg, wparam, lparam uintptr) uintptr {
 		user32.NewProc("InvalidateRect").Call(hwnd, 0, 1)
 	}
 	if appRef != nil {
+		if isFind {
+			switch msg {
+			case wmSetText, wmChar, wmKeyDown, 0x0302, 0x0303, 0x0304:
+				appRef.fileFindChanged()
+			}
+		}
 		switch msg {
 		case wmChar, wmKeyUp, 0x0302, 0x0303, 0x0304:
 			invalidate(appRef.hwnd)
@@ -448,6 +504,21 @@ func runMain(cfg Config) int {
 		sendMessage(app.browserEditHwnd, 0x00C5, 4096, 0)                 // EM_SETLIMITTEXT
 		browserEditOldProc = setWindowLongPtr(app.browserEditHwnd, -4, editWndProcPtr)
 		showWindow(app.browserEditHwnd, 0)
+	}
+
+	// Files pane find bar field (single-line EDIT inside the floating find
+	// bar, hidden until a file tab opens its find bar).
+	app.findEditHwnd = createWindow("EDIT", "", termStyle, 0, hwnd, 0, 0, 10, 10, findEditControlID)
+	if app.findEditHwnd != 0 {
+		hf := createUIFont()
+		sendMessage(app.findEditHwnd, wmSetFont, hf, 1)
+		sendMessage(app.findEditHwnd, 0x00D3, 1|2, uintptr(4|(4<<16))) // EM_SETMARGINS
+		sendMessage(app.findEditHwnd, 0x00C5, 512, 0)                  // EM_SETLIMITTEXT
+		if cue, err := syscall.UTF16PtrFromString("查找"); err == nil {
+			sendMessage(app.findEditHwnd, 0x1501, 1, uintptr(unsafe.Pointer(cue))) // EM_SETCUEBANNER
+		}
+		findEditOldProc = setWindowLongPtr(app.findEditHwnd, -4, editWndProcPtr)
+		showWindow(app.findEditHwnd, 0)
 	}
 
 	if screenH <= 900 {

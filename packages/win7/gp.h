@@ -42,6 +42,11 @@ float gp_text_measure(void *g, void *font, const wchar_t *s, int len, float *out
 void gp_text_draw(void *g, void *font, const wchar_t *s, int len, float x, float y, float w, float h,
                   uint32_t argb, int align, int trim);
 int gp_image_draw(void *g, const wchar_t *path, float x, float y, float w, float h);
+// Opens an image file through the GDI+ built-in codecs (PNG/JPEG/GIF/BMP/TIFF/ICO)
+// and keeps the decoded image open for repeated scaled paints.
+void *gp_image_open(const wchar_t *path, int *out_w, int *out_h);
+void gp_image_close(void *img);
+int gp_image_paint(void *g, void *img, float x, float y, float w, float h);
 
 #ifdef __cplusplus
 }

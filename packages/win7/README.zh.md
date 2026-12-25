@@ -109,27 +109,40 @@ gdiplus.dll, KERNEL32.dll, msvcrt.dll
     关闭最后一个文件标签回到树标签）；标题栏右侧 `×` 关闭整个面板；
   - **工作区文件树**：顶部显示工作区根路径，目录优先、不区分大小写排序，跳过 `node_modules` 与 `.git`；点击目录展开/折叠
     （子项缩进，扁平化行数上限 600），点击文件在面板中打开；支持滚轮滚动与细滚动条；
-  - **文件查看器工具栏**：左侧语言标签（`go`/`html`/`markdown`/`json`…，按扩展名推断）+ 文件大小与行数（如
-    `165 B · 7 行`）；右侧按钮从右到左为 `复制`（复制文件全文到剪贴板，toast「已复制文件内容」）、`换行`（源码视图
-    软换行开关，Markdown 在预览模式下不显示）、`源码`/`预览`（仅 Markdown：在渲染预览与原始源码间切换）；
+  - **文件查看器工具栏**：左侧语言标签（`go`/`html`/`markdown`/`json`/`png`…，按扩展名推断）+ 文件大小与行数
+    （如 `165 B · 7 行`；图片显示尺寸如 `186 KB · 512×512`）；右侧按钮从右到左为 `复制路径`（图标，复制工作区相对路径，
+    toast「已复制路径」，对应上游 `plugin.file.open.copyPath`）、`复制`（复制文件全文到剪贴板，toast「已复制文件内容」）、
+    `换行`（源码视图软换行开关，Markdown 在预览模式下不显示）、`查找`（放大镜图标，开关「在文件中查找」）、
+    `源码`/`预览`（仅 Markdown：在渲染预览与原始源码间切换）；
   - **Markdown 渲染预览**：`.md`/`.markdown`/`.mdx` 默认以渲染模式打开，复用对话的 Markdown 块级渲染器
     （标题、段落、列表、引用、带语法高亮和复制按钮的围栏代码块），可见区域内的代码块可点击复制；`源码` 切到带行号的原始文本；
   - **源码视图**：CommitMono 等宽字体 + 行号栏 + 通用语法高亮（注释、字符串、数字、关键字），制表符按 4 空格显示，
     开启「换行」时按单元格宽度（宽字符占 2 格）软换行、续行不重复行号；关闭换行后按行横向裁切；
+  - **在文件中查找**（上游 FindBar 样式，240×28 浮动在查看器右上角）：工具栏放大镜或 `Ctrl+F` 打开/关闭（在 Markdown
+    渲染预览下打开查找会自动切到源码视图以便高亮）；输入即实时、不区分大小写地查找当前文件，匹配项在源码网格上高亮
+    （全部匹配为淡琥珀色，当前匹配为更深的填充 + 描边，跨换行续行时按单元格映射），并自动把当前匹配滚动到视图中央；
+    计数显示 `当前/总数`（如 `2/11`，无匹配时 `0/0` 且上/下箭头禁用，输入为空时不显示计数）；`Enter` / 下箭头下一个，
+    `Shift+Enter` / 上箭头 / `Shift+F3` 上一个，`F3` 下一个，`Esc` 或 `×` 关闭查找栏并把焦点交回对话输入框；
+    查找框支持 `Ctrl+A` 全选；每个文件标签各自保留查询与打开状态；
+  - **图片预览**：`.png` / `.jpg` / `.jpeg` / `.gif` / `.bmp` / `.tif` / `.tiff` / `.ico` 通过 GDI+ 内置解码器显示
+    （`gp_image_open` 解码并缓存句柄、`gp_image_paint` 高质量双三次缩放绘制），在面板内按比例缩放适配、居中显示并加细描边；
+    工具栏语言标签为 `png`/`jpg` 等并显示像素尺寸；损坏或不受支持的图片显示「无法预览此图片」；动图/多页 TIFF 仅显示首帧；
   - **健壮性**：读取上限 512 KB / 4000 行（超出在工具栏标注「已截断」并在正文末尾提示）；二进制文件（前 8 KB 含 NUL 或
-    非法 UTF-8 比例过高）显示「二进制文件 · N 字节」不尝试解码；路径经 `safeJoin` 限制在工作区内，读取失败显示错误说明；
-    查看器为只读查看（暂不支持在面板内编辑保存）。
+    非法 UTF-8 比例过高）显示「二进制文件 · N 字节」不尝试解码；图片超过 6400 万像素不加载；路径经 `safeJoin` 限制在
+    工作区内，读取失败显示错误说明；查看器为只读查看（暂不支持在面板内编辑保存）。
 - **自动导入配置**：首次启动时尝试读取本机已有的 OpenCode 配置（`%USERPROFILE%\.config\opencode\opencode.jsonc` /
   `opencode.json`）中的第一个 OpenAI 兼容 provider。
 - **快捷键**：`Enter` 发送、`Shift+Enter` 换行、`Ctrl+N` 新建会话、`Ctrl+,` / `Ctrl+O` 打开设置、`Ctrl+`` ` 开关右侧分屏
   （终端/浏览器）、`Ctrl+P` 开关右侧「文件」分屏面板（两者都通过线程加速键注册，焦点在浏览器页面内时同样生效）、
-  `Esc` 关闭面板/停止生成；终端面板内 `Enter` 执行命令、`↑/↓` 历史命令、`Esc` 回到对话输入框；鼠标滚轮与滚动条拖动滚动对话，
-  鼠标在文件面板内时滚轮滚动当前文件或文件树。
-- **离屏预览**：`opencode-win7.exe -snapshot out.png [-demo] [-snapshot-view welcome|sessions|workspace|reasoning|streaming|terminal|browser|automations|extensions|files|files-md|files-code] [-theme <id>] [-dark]`
+  `Ctrl+F` 在文件面板打开/关闭「在文件中查找」、`F3` / `Shift+F3` 在查找栏开启时跳到下一个/上一个匹配，
+  `Esc` 关闭查找栏/面板/停止生成；终端面板内 `Enter` 执行命令、`↑/↓` 历史命令、`Esc` 回到对话输入框；
+  鼠标滚轮与滚动条拖动滚动对话，鼠标在文件面板内时滚轮滚动当前文件或文件树。
+- **离屏预览**：`opencode-win7.exe -snapshot out.png [-demo] [-snapshot-view welcome|sessions|workspace|reasoning|streaming|terminal|browser|automations|extensions|files|files-md|files-code|files-find|files-image] [-theme <id>] [-dark]`
   可在无显示器的情况下把真实界面渲染成 PNG（用于视觉回归测试与截图，`-theme` / `-dark` 可预览任意上游主题与深色模式，
   `terminal` / `browser` 分别展示分屏终端面板（含双标签示例）与浏览器预览面板，`automations` / `extensions`
   分别展示自动化浮层（含示例计划任务）与扩展面板，`files` / `files-md` / `files-code` 分别展示工作区文件树、
-  Markdown 渲染预览（含代码块）与 Go 源码视图示例）。
+  Markdown 渲染预览（含代码块）与 Go 源码视图示例，`files-find` 展示带查找栏与匹配高亮的 Go 源码视图，
+  `files-image` 展示 `assets/desktop/icon.png` 的图片预览）。
 
 ## 安装程序（推荐）
 
@@ -323,9 +336,27 @@ $env:PATH   = "$env:GOROOT\bin;D:\MinGW\mingw64\bin;$env:PATH"
 - 互斥：点击终端图标后文件面板关闭并切到终端（保留已打开的文件标签/滚动位置），再点文件图标恢复文件面板；
   点击地球图标打开浏览器时文件面板同样让位，再点文件图标浏览器隐藏、文件面板恢复。
 
+查找栏、复制路径与图片预览在同一台 Win7 虚拟机（最终构建 `a686583c…`，工作区额外放入由内嵌 `icon.png` 复制的
+`logo.png`，在文件树中位于 `hello.go` 与 `notes.txt` 之间）中实测通过：
+
+- 点击文件树 `logo.png`：右侧显示 512×512 图标预览（`png` 标签、`186 KB · 512×512`），按比例缩放居中并带细描边；
+  工具栏只保留「复制路径」图标按钮（`复制`/`换行`/`查找` 对图片不显示）；
+- 点击「复制路径」图标：toast「已复制路径」，输入框 `Ctrl+V` 粘贴出 `logo.png`；
+- 打开 `README.md`（默认渲染预览）后按 `Ctrl+F`：自动切到源码视图并打开右上角浮动查找栏（240×28：放大镜 + 输入框 +
+  计数 + 上/下箭头 + 关闭 `×`，聚焦时蓝色焦点环）；输入 `e` 即时显示 `1/11` 并在源码网格上高亮全部匹配
+  （淡琥珀色；当前匹配为更深填充 + 琥珀描边）；`Enter` → `2/11`、再 `Enter` → `3/11`、`Shift+Enter` → `2/11`、
+  `F3` → `3/11`；鼠标点击下箭头 → `4/11`（悬停高亮）、上箭头 → `3/11`、`×` 关闭查找栏且高亮消失；
+- 切回「预览」（渲染 Markdown）时查找栏自动关闭；在渲染预览下再按 `Ctrl+F` 自动切回源码并恢复查询 `e`（`3/11`）；
+  点击工具栏放大镜图标也能重新打开并保留上次查询；在查找框按 `Esc` 关闭查找栏后直接键入 `x` 进入对话输入框
+  （焦点已回到 Composer，随后清空）；
+- 查找框内 `Ctrl+A` 全选查询（Win7 单行 EDIT 默认不提供）：替换为 `the` 显示 `1/1`（第 3 行 `the` 为活动高亮），
+  替换为 `zzz` 显示 `0/0` 且上/下箭头变暗禁用。
+
 ![Win7 虚拟机：文件面板（工作区文件树）](docs/screenshot-vm-win7-files-tree.png)
 ![Win7 虚拟机：README.md 的 Markdown 渲染预览](docs/screenshot-vm-win7-files-markdown.png)
 ![Win7 虚拟机：README.md 源码视图（CommitMono、行号、语法高亮、自动换行）](docs/screenshot-vm-win7-files-source.png)
+![Win7 虚拟机：在文件中查找（README 源码视图中的浮动查找栏与匹配高亮）](docs/screenshot-vm-win7-files-find.png)
+![Win7 虚拟机：图片预览（logo.png，512×512）](docs/screenshot-vm-win7-files-image.png)
 ![Win7 虚拟机：文件面板与终端互斥切换](docs/screenshot-vm-win7-files-terminal-exclusive.png)
 ![Win7 虚拟机：浏览器面板（工作区目录列表）](docs/screenshot-vm-win7-browser-open.png)
 ![Win7 虚拟机：浏览器渲染 preview.html 并执行脚本（JS_OK）](docs/screenshot-vm-win7-browser-preview.png)
@@ -371,6 +402,10 @@ $env:PATH   = "$env:GOROOT\bin;D:\MinGW\mingw64\bin;$env:PATH"
 ![离屏快照：Markdown 渲染预览（深色 Catppuccin Frappe）](docs/screenshot-rune-files-md-dark.png)
 ![离屏快照：Go 源码视图（Rune 浅色 oc-2）](docs/screenshot-rune-files-code-light.png)
 ![离屏快照：Go 源码视图（深色 Catppuccin Frappe）](docs/screenshot-rune-files-code-dark.png)
+![离屏快照：在文件中查找与匹配高亮（Rune 浅色 oc-2）](docs/screenshot-rune-files-find-light.png)
+![离屏快照：在文件中查找与匹配高亮（深色 Catppuccin Frappe）](docs/screenshot-rune-files-find-dark.png)
+![离屏快照：图片预览（Rune 浅色 oc-2）](docs/screenshot-rune-files-image-light.png)
+![离屏快照：图片预览（深色 Catppuccin Frappe）](docs/screenshot-rune-files-image-dark.png)
 ![离屏快照：分屏浏览器预览（Rune 浅色 oc-2）](docs/screenshot-rune-browser-light.png)
 ![离屏快照：分屏浏览器预览（深色 Catppuccin Frappe）](docs/screenshot-rune-browser-dark.png)
 ![离屏快照：oc-2 深色模式](docs/screenshot-rune-dark-oc2.png)
@@ -394,11 +429,11 @@ $env:PATH   = "$env:GOROOT\bin;D:\MinGW\mingw64\bin;$env:PATH"
 | `automations.go` | 自动化计划任务：`Automation` 模型与 `automations.json` 持久化、间隔/每日时间计划计算、每秒 `tickAutomations` 调度与 `fireAutomation` 触发（复用正常 Agent 循环）、浮层绘制。 |
 | `automation_dialog.go` | 自动化模态编辑对话框（`AutomationWindow`，580×548）：名称/间隔/每日时间/提示词原生 EDIT、实时「下次运行」预览、校验提示、保存/取消/删除自动化。 |
 | `extensions.go` | 扩展面板：技能发现（工作区与主目录 `.opencode`/`.claude`/`.agents` 的 `skills` + `SKILL.md` frontmatter）、插件清单（`opencode.json(c)` 的 `"plugin"` 数组与 `.opencode\plugin` 文件）、LSP 检测（按工作区源文件扩展名统计 + `PATH` 查找服务器）、浮层绘制。 |
-| `files.go` | 工作区文件面板（右侧第三分屏）：`fileTab` 状态与多文件标签、`readTreeDir`/`fileTreeRows` 缓存文件树（跳过 `node_modules`/`.git`，上限 600 行）、`loadFileTab`（512 KB / 4000 行上限、`binaryLikely` 二进制检测、制表符展开、`highlightCode` 高亮）、`langFromPath`/`formatFileSize`、Markdown 预览（复用 `parseMarkdownBlocks`/`paintBlocks` 并过滤可见区复制按钮）与源码视图（行号栏、`wrapCodeSpans` 按等宽单元格软换行、用“哨兵字形”差值测量真实 advance 消除 Win7 GDI+ 字距漂移）、工具栏（源码/预览、换行、复制）、树与查看器绘制及滚动条。 |
+| `files.go` | 工作区文件面板（右侧第三分屏）：`fileTab` 状态与多文件标签、`readTreeDir`/`fileTreeRows` 缓存文件树（跳过 `node_modules`/`.git`，上限 600 行）、`loadFileTab`（512 KB / 4000 行上限、`binaryLikely` 二进制检测、制表符展开、`highlightCode` 高亮、图片文件走 `openGPImage`）、`langFromPath`/`formatFileSize`/`isImagePath`、Markdown 预览（复用 `parseMarkdownBlocks`/`paintBlocks` 并过滤可见区复制按钮）与源码视图（行号栏、`wrapCodeSpans` 按等宽单元格软换行、用“哨兵字形”差值测量真实 advance 消除 Win7 GDI+ 字距漂移）、图片预览（按比例缩放居中 + 细描边）、工具栏（复制路径、复制、换行、查找、源码/预览，图标按钮 `paintFileIconBtn`）、在文件中查找（`ensureFileMatches` 大小写不敏感匹配 + 单元格映射、`toggleFileFind`/`closeFileFind`/`fileFindChanged`/`fileFindStep`、浮动查找栏 `paintFileFindBar`：计数 `n/total`、上/下箭头、关闭、匹配高亮与滚动居中）、树与查看器绘制及滚动条。 |
 | `ui_layout.go` | Rune 布局几何（标签栏/卡片/Composer/面板）、命中区域、消息布局缓存、工具摘要（含「加载技能」）。 |
 | `ui_paint.go` | 全部 GDI+ 绘制：标签栏（含时钟/插头/文档图标）、会话卡片、对话、Markdown 块、代码块（复制按钮）、工具卡片、欢迎页、Composer、toast、会话/工作区/自动化/扩展浮层。 |
 | `markdown.go` | Markdown 块级/行内解析、CJK 断行、语法高亮（syntax token）、Inter/CommitMono 字体规格。 |
-| `gfx.go`、`gp.c`、`gp.h` | GDI+ flat API 绑定（私有字体注册、PNG 绘制）、主题颜色变量、离屏 DIB。 |
+| `gfx.go`、`gp.c`、`gp.h` | GDI+ flat API 绑定（私有字体注册、一次性图片绘制 `gp_image_draw`、图片句柄 `gp_image_open`/`gp_image_paint`/`gp_image_close` 与 `gpImage` 包装）、主题颜色变量、离屏 DIB。 |
 | `desktop_theme_gen.go` | **自动生成**：上游 `theme.json`/`themes.json`（oc-2）解析出的 107 个浅色/深色 token、147 个调色板色、616 条 zh.json 文案。 |
 | `desktop_assets.go` | `go:embed` 内嵌上游字体与图标（InterVariable.ttf + TrueType 化后的 CommitMono TTF + icon.png），解出到 `%LOCALAPPDATA%\OpenCodeWin7\desktop-assets`。 |
 | `scripts/gen_from_desktop.py` | 从 `packages/desktop` 生成主题/文案并复制字体与图标。 |
@@ -417,11 +452,15 @@ $env:PATH   = "$env:GOROOT\bin;D:\MinGW\mingw64\bin;$env:PATH"
   主题、字体、图标、中文文案与界面结构的 **Win7 原生移植层**，Go 源码实现界面与交互。
 - 当前覆盖了原生桌面的核心界面与功能（会话标签、面板、对话/流式/推理/代码/工具卡片、Composer、设置、复制、
   47 套上游主题切换与深色模式、可调分屏 + 多标签终端面板、嵌入式浏览器/本地 HTML 预览面板、工作区文件面板
-  （文件树 / 文件标签 / Markdown 渲染预览与源码切换 / 代码查看）、自动化计划任务、扩展面板（技能 / 插件 / LSP 检测）与
-  `load_skill` 技能加载工具），但尚未实现上游完整桌面端的全部能力，主要包括：
-  - **文件面板为只读查看**：不支持在面板内编辑/保存文件（`write_file` 工具仍可写文件）、图片/PDF/Office/视频预览、
-    差异视图、工作区内全文查找/替换、文件监听热刷新（树在面板刷新/重启后重新读取）；文件树隐藏 `node_modules` 与 `.git`；
+  （文件树 / 文件标签 / Markdown 渲染预览与源码切换 / 代码查看 / 在文件中查找 / 复制路径 / 图片预览）、自动化计划任务、
+  扩展面板（技能 / 插件 / LSP 检测）与 `load_skill` 技能加载工具），但尚未实现上游完整桌面端的全部能力，主要包括：
+  - **文件面板为只读查看**：不支持在面板内编辑/保存文件（`write_file` 工具仍可写文件）、PDF/Office/视频预览、
+    差异视图、工作区内跨文件查找/替换、文件监听热刷新（树在面板刷新/重启后重新读取）；文件树隐藏 `node_modules` 与 `.git`；
     读取上限 512 KB / 4000 行；已打开文件标签仅在本次运行内保留（不持久化到磁盘）；
+  - **图片预览**使用 Win7 GDI+ 内置解码器（PNG/JPEG/GIF/BMP/TIFF/ICO），不支持 WebP 等需额外解码器的格式；动图/多页 TIFF
+    只显示首帧；仅按面板大小自适应缩放居中，不提供手动缩放/平移/保存/复制图片；超过 6400 万像素不加载；
+  - **在文件中查找**作用于当前文件的源码视图（按等宽单元格高亮，最多 1000 处匹配）：Markdown 渲染预览下打开查找会自动
+    切到源码视图，预览模式下不提供渲染层内高亮；不支持正则表达式、整词/大小写匹配选项与跨文件查找；
   - **JS/TS 插件仅列出不执行**：插件运行需要 Bun 运行时（Win7 无法运行），扩展面板只显示 `"plugin"` 配置项与
     `.opencode\plugin` 文件清单；
   - **LSP 仅做本地检测**：按工作区源码文件扩展名与 `PATH` 检测语言服务器是否安装并展示状态，尚未启动真正的语言
