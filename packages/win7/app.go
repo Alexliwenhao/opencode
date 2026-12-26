@@ -115,6 +115,8 @@ type App struct {
 	fileTreeExpanded  map[string]bool
 	fileTreeCache     map[string][]fileEntry
 	fileTreeErr       map[string]string
+	fileTreeDirMod    map[string]int64 // directory mtime seen by the file watcher
+	watchTick         int
 	fileTreeScroll    float32
 	fileTreeScrollMax float32
 	findEditHwnd      uintptr

@@ -201,6 +201,7 @@ func (a *App) onWorkspaceChanged(oldWS, newWS string) {
 	a.fileTreeExpanded = map[string]bool{}
 	a.fileTreeCache = map[string][]fileEntry{}
 	a.fileTreeErr = map[string]string{}
+	a.fileTreeDirMod = map[string]int64{}
 	a.fileTreeScroll = 0
 	a.fileTreeScrollMax = 0
 	a.dragFileH = false

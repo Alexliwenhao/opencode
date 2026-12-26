@@ -712,6 +712,12 @@ func (a *App) onTimer() {
 	if a.automationTick%20 == 0 {
 		a.tickAutomations()
 	}
+	if a.filesOpen {
+		a.watchTick++
+		if a.watchTick%20 == 0 { // once per second at the 50 ms timer
+			a.watchFiles()
+		}
+	}
 	if a.toast != "" && time.Now().After(a.toastUntil) {
 		a.toast = ""
 		invalidate(a.hwnd)

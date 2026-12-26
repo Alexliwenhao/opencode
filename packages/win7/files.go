@@ -121,6 +121,10 @@ type fileTab struct {
 	TableFindOK bool
 	TableFindQ  string
 	TableFindN  int
+
+	// File watching (upstream files/watch.rs: filesystem change → reload the
+	// file keeping view/scroll/find state). ModTime is the mtime seen at load.
+	ModTime int64
 }
 
 // inTableView reports whether the tab currently shows the CSV/TSV table view.
@@ -795,6 +799,7 @@ func (a *App) loadFileTab(t *fileTab) {
 	t.MDHeight = 0
 	t.Scroll = 0
 	t.ScrollMax = 0
+	t.ModTime = 0
 	t.FindOpen = false
 	t.FindMatches = nil
 	t.TableFind = nil
@@ -818,6 +823,7 @@ func (a *App) loadFileTab(t *fileTab) {
 		return
 	}
 	t.Size = info.Size()
+	t.ModTime = info.ModTime().UnixNano()
 	t.Lang = langFromPath(t.Path)
 	if isImagePath(t.Path) {
 		t.IsImg = true
@@ -890,11 +896,104 @@ func (a *App) loadFileTab(t *fileTab) {
 	t.Code = highlightCode(display)
 }
 
+// watchFiles polls the open file tabs (and the workspace tree) for changes on
+// disk and reloads changed files in place, keeping scroll, view mode and the
+// find query (upstream files/watch.rs: filesystem.changed → reload). It is
+// called once per second from the UI timer while the files pane is open, so
+// edits made by the agent's write_file tool or an external editor show up
+// without clicking refresh.
+func (a *App) watchFiles() {
+	a.ensureFileMaps()
+	ws := a.activeWorkspace()
+	reloaded := false
+	// 1. Files: compare mtime + size against the values captured at load.
+	for _, t := range a.fileTabs {
+		if t == nil || !t.Loaded {
+			continue
+		}
+		full, err := safeJoin(ws, filepath.FromSlash(t.Path))
+		if err != nil {
+			continue
+		}
+		info, err := os.Stat(full)
+		if err != nil || info.IsDir() {
+			continue
+		}
+		if info.ModTime().UnixNano() == t.ModTime && info.Size() == t.Size {
+			continue
+		}
+		wasRendered := t.Rendered
+		wasFind, query := t.FindOpen, t.FindQuery
+		scroll, scrollX := t.Scroll, t.ScrollX
+		active := t == a.activeFileTab()
+		reloaded = true
+		a.loadFileTab(t)
+		t.Scroll = scroll
+		t.ScrollX = scrollX
+		if wasFind && t.Loaded && t.Err == "" && !t.Binary && !t.IsImg {
+			t.FindOpen = true
+			t.FindQuery = query
+			t.FindCalcOK = false
+			t.TableFindOK = false
+		}
+		if t.IsMD || t.IsTable {
+			t.Rendered = wasRendered
+			if t.Rendered && t.IsMD {
+				t.FindOpen = false
+			}
+		}
+		if active {
+			a.bindFindEdit(t)
+			a.showToast("文件已更新，已自动刷新：" + filepath.Base(t.Path))
+		}
+	}
+	// 2. Tree: re-read the root and expanded directories whose mtime changed.
+	var changed []string
+	if a.fileTreeDirMod == nil {
+		a.fileTreeDirMod = map[string]int64{}
+	}
+	checkDir := func(rel string) {
+		full := ws
+		if rel != "" {
+			full = filepath.Join(ws, filepath.FromSlash(rel))
+		}
+		if info, err := os.Stat(full); err == nil {
+			mt := info.ModTime().UnixNano()
+			if prev, ok := a.fileTreeDirMod[rel]; ok && prev != mt {
+				changed = append(changed, rel)
+			} else if !ok {
+				a.fileTreeDirMod[rel] = mt
+			}
+		}
+	}
+	checkDir("")
+	for rel := range a.fileTreeExpanded {
+		checkDir(rel)
+	}
+	for _, rel := range changed {
+		if info, err := os.Stat(func() string {
+			if rel == "" {
+				return ws
+			}
+			return filepath.Join(ws, filepath.FromSlash(rel))
+		}()); err == nil {
+			a.fileTreeDirMod[rel] = info.ModTime().UnixNano()
+		}
+		delete(a.fileTreeCache, rel)
+		delete(a.fileTreeErr, rel)
+	}
+	a.syncEditVisibility()
+	if reloaded || len(changed) > 0 {
+		invalidate(a.hwnd)
+	}
+}
+
 // refreshFiles drops the cached tree and reloads all open file tabs from disk.
 func (a *App) refreshFiles() {
 	a.ensureFileMaps()
 	a.fileTreeCache = map[string][]fileEntry{}
 	a.fileTreeErr = map[string]string{}
+	a.fileTreeDirMod = map[string]int64{}
 	for _, t := range a.fileTabs {
 		wasFind := t.FindOpen
 		query := t.FindQuery
