@@ -220,7 +220,7 @@ func (a *App) onMouseMove(x, y int) {
 			"toggle_files", "files_close", "file_tab", "file_tab_close", "file_row",
 			"file_toggle_render", "file_toggle_wrap", "file_copy", "ws_open_file", "ws_browse",
 			"ws_chip", "ws_change", "ws_recent", "ws_new_session",
-			"file_copy_path", "file_find", "file_find_prev", "file_find_next", "file_find_close",
+			"file_copy_path", "file_open_browser", "file_find", "file_find_prev", "file_find_next", "file_find_close",
 			"file_tcell_copy":
 			setCursorHandle(loadCursor(idcHand))
 		default:
@@ -520,6 +520,10 @@ func (a *App) onMouseDown(x, y int) {
 			} else {
 				a.showToast("复制失败")
 			}
+		}
+	case "file_open_browser":
+		if t := a.fileTabByPath(r.arg); t != nil {
+			a.openFileInBrowser(t)
 		}
 	case "file_find":
 		a.toggleFileFind()

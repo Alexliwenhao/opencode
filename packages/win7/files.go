@@ -384,6 +384,41 @@ func (a *App) openFilesTree() {
 	invalidate(a.hwnd)
 }
 
+// openFileInBrowser hands an HTML workspace file over to the embedded
+// browser pane (upstream files viewer "在浏览器中打开" /
+// plugin.file.view.openInBrowser, files-open-browser-btn → open_workspace_preview).
+// The browser pane is mutually exclusive with the files pane, so opening it
+// closes the files split; the file stays open in its tab for switching back.
+func (a *App) openFileInBrowser(t *fileTab) {
+	if t == nil || !isHTMLPath(t.Path) {
+		return
+	}
+	full, err := safeJoin(a.activeWorkspace(), filepath.FromSlash(t.Path))
+	if err != nil {
+		a.showToast("无法打开工作区以外的文件")
+		return
+	}
+	if info, err := os.Stat(full); err != nil || info.IsDir() {
+		a.showToast("无法打开 " + t.Path)
+		return
+	}
+	a.termOpen = false
+	a.filesOpen = false
+	a.browserOpen = true
+	a.panelOpen = ""
+	if a.splitW < 420 {
+		a.splitW = 460
+	}
+	a.syncEditVisibility()
+	a.navigateBrowser(escapeFileURL(full))
+	a.syncEditVisibility()
+	if a.browserHwnd != 0 {
+		setFocus(a.browserHwnd)
+	}
+	a.showToast("已在浏览器中打开：" + filepath.Base(t.Path))
+	invalidate(a.hwnd)
+}
+
 func (a *App) switchFileTab(arg string) {
 	if arg == "tree" {
 		a.fileTabActive = 0
@@ -747,6 +782,17 @@ func isMarkdownPath(path string) bool {
 func isDelimitedPath(path string) bool {
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".csv", ".tsv":
+		return true
+	}
+	return false
+}
+
+// isHTMLPath reports the page types upstream offers the viewer's
+// "在浏览器中打开" action for (plugin.file.view.openInBrowser / is_html_path,
+// opens_as_page: .html and .htm).
+func isHTMLPath(path string) bool {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".html", ".htm":
 		return true
 	}
 	return false
@@ -1390,9 +1436,11 @@ func (a *App) paintFileViewer(g *Graphics, t *fileTab) {
 	// --- toolbar ---
 	g.fillRect(bar.x, bar.y+bar.h-1, bar.w, 1, colLineSoft)
 	// Right-side buttons (drawn right to left): 复制路径(icon), 复制, 换行,
-	// 查找(icon), 预览/源码. 复制/换行/查找 only apply to text-like tabs; image
-	// files keep 复制路径. Rendered Markdown / CSV tables hide 换行 (upstream
-	// hides wrap while a rendered preview is showing).
+	// 查找(icon), 预览/源码, 在浏览器中打开 (HTML only; upstream
+	// files-open-browser-btn sits left of the other actions). 复制/换行/查找
+	// only apply to text-like tabs; image files keep 复制路径. Rendered
+	// Markdown / CSV tables hide 换行 (upstream hides wrap while a rendered
+	// preview is showing).
 	textLike := t.Err == "" && t.Loaded && !t.Binary && !t.IsImg
 	bx := bar.x + bar.w - 10
 	by := bar.y + 5
@@ -1410,6 +1458,9 @@ func (a *App) paintFileViewer(g *Graphics, t *fileTab) {
 			label = "预览"
 		}
 		bx = paintFileToolBtn(g, a, "file_toggle_render", t.Path, label, bx, by, false) - 6
+	}
+	if t.Loaded && t.Err == "" && isHTMLPath(t.Path) {
+		bx = paintFileToolBtn(g, a, "file_open_browser", t.Path, "在浏览器中打开", bx, by, false) - 6
 	}
 
 	// Left: language chip + size / line info.

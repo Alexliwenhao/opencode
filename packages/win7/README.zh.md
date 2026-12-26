@@ -132,7 +132,8 @@ gdiplus.dll, KERNEL32.dll, msvcrt.dll
     （如 `165 B · 7 行`；图片显示尺寸如 `186 KB · 512×512`）；右侧按钮从右到左为 `复制路径`（图标，复制工作区相对路径，
     toast「已复制路径」，对应上游 `plugin.file.open.copyPath`）、`复制`（复制文件全文到剪贴板，toast「已复制文件内容」）、
     `换行`（源码视图软换行开关，Markdown/CSV 在渲染或表格视图下不显示）、`查找`（放大镜图标，开关「在文件中查找」）、
-    `源码`/`预览`（Markdown 与 CSV/TSV：在渲染预览或表格视图与原始源码间切换）；
+    `源码`/`预览`（Markdown 与 CSV/TSV：在渲染预览或表格视图与原始源码间切换）、`在浏览器中打开`（仅 `.html`/`.htm` 文件，
+    位于工具栏最左侧，见下文「在浏览器中打开」）；
   - **Markdown 渲染预览**：`.md`/`.markdown`/`.mdx` 默认以渲染模式打开，复用对话的 Markdown 块级渲染器
     （标题、段落、列表、引用、带语法高亮和复制按钮的围栏代码块），可见区域内的代码块可点击复制；`源码` 切到带行号的原始文本；
   - **CSV/TSV 表格视图**（对齐上游 `table_view.rs` / `delimited.rs`）：`.csv`（逗号）与 `.tsv`（制表符）文件在整份读取解析成功时
@@ -159,6 +160,11 @@ gdiplus.dll, KERNEL32.dll, msvcrt.dll
   - **图片预览**：`.png` / `.jpg` / `.jpeg` / `.gif` / `.bmp` / `.tif` / `.tiff` / `.ico` 通过 GDI+ 内置解码器显示
     （`gp_image_open` 解码并缓存句柄、`gp_image_paint` 高质量双三次缩放绘制），在面板内按比例缩放适配、居中显示并加细描边；
     工具栏语言标签为 `png`/`jpg` 等并显示像素尺寸；损坏或不受支持的图片显示「无法预览此图片」；动图/多页 TIFF 仅显示首帧；
+  - **在浏览器中打开（HTML）**（对齐上游 `viewer.rs` 的 `files-open-browser-btn` / `plugin.file.view.openInBrowser`，
+    `opens_as_page` 仅对 `.html`/`.htm` 开放）：打开 HTML 文件时查看器工具栏最左侧新增「在浏览器中打开」按钮；
+    点击后切换到右侧浏览器面板（与文件分屏互斥）并以 `file:///` URL 加载该文件（`openFileInBrowser`，路径经
+    `escapeFileURL` 编码、变量域仍限制在工作区内），页面样式与内联脚本由嵌入式 IE 引擎执行，会话卡片底部 toast
+    「已在浏览器中打开：<文件名>」；文件标签保留在文件面板中，再次点击顶栏文件图标即可切回；
   - **文件监听自动刷新**（对齐上游 `features/files/src/watch.rs`：`filesystem.changed` → `reload()` 保留视图/滚动）：
     文件面板打开期间每秒轮询已打开文件标签的 mtime 与大小（`watchFiles`），磁盘内容被外部编辑器或 Agent 的
     `write_file` 工具修改后自动重新加载：保留当前视图模式（Markdown 渲染/CSV 表格/源码）、滚动位置与查找栏查询
@@ -424,6 +430,8 @@ CSV/TSV 表格视图在同一台 Win7 虚拟机（构建 `0d59f0ef…` 与加入
 ![Win7 虚拟机：按 Enter 跳至 2/3 并自动横向滚动到 notes 列的 compiler 高亮](docs/screenshot-vm-win7-files-table-find-jump.png)
 ![Win7 虚拟机：users.csv 表格（40 行 · 3 列）滚轮纵向滚动](docs/screenshot-vm-win7-files-table-users.png)
 ![Win7 虚拟机：文件面板与终端互斥切换](docs/screenshot-vm-win7-files-terminal-exclusive.png)
+![Win7 虚拟机：HTML 源码视图工具栏的「在浏览器中打开」按钮（notes-project/preview.html）](docs/screenshot-vm-win7-files-open-browser-btn.png)
+![Win7 虚拟机：点击「在浏览器中打开」后浏览器面板以 file:/// 加载 preview.html 并执行脚本（HTML_OK），toast「已在浏览器中打开：preview.html」](docs/screenshot-vm-win7-files-open-browser.png)
 ![Win7 虚拟机：文件监听自动刷新（外部追加 AUTO REFRESH OK 后 toast「文件已更新，已自动刷新：notes2.txt」，大小 104 B → 121 B、行数 3 → 4）](docs/screenshot-vm-win7-files-watch.png)
 ![Win7 虚拟机：文件树自动刷新（外部新建 new-file.txt 后无需点击刷新即出现在 notes-project 文件树中）](docs/screenshot-vm-win7-files-watch-tree.png)
 ![Win7 虚拟机：浏览器面板（工作区目录列表）](docs/screenshot-vm-win7-browser-open.png)
@@ -513,7 +521,7 @@ CSV/TSV 表格视图在同一台 Win7 虚拟机（构建 `0d59f0ef…` 与加入
 | `automations.go` | 自动化计划任务：`Automation` 模型与 `automations.json` 持久化、间隔/每日时间计划计算、每秒 `tickAutomations` 调度与 `fireAutomation` 触发（复用正常 Agent 循环）、浮层绘制。 |
 | `automation_dialog.go` | 自动化模态编辑对话框（`AutomationWindow`，580×548）：名称/间隔/每日时间/提示词原生 EDIT、实时「下次运行」预览、校验提示、保存/取消/删除自动化。 |
 | `extensions.go` | 扩展面板：技能发现（工作区与主目录 `.opencode`/`.claude`/`.agents` 的 `skills` + `SKILL.md` frontmatter）、插件清单（`opencode.json(c)` 的 `"plugin"` 数组与 `.opencode\plugin` 文件）、LSP 检测（按工作区源文件扩展名统计 + `PATH` 查找服务器）、浮层绘制。 |
-| `files.go` | 工作区文件面板（右侧第三分屏）：`fileTab` 状态与多文件标签、`readTreeDir`/`fileTreeRows` 缓存文件树（跳过 `node_modules`/`.git`，上限 600 行）、`loadFileTab`（512 KB / 4000 行上限、`binaryLikely` 二进制检测、制表符展开、`highlightCode` 高亮、图片文件走 `openGPImage`，记录 `ModTime`）、`watchFiles`（文件监听：每秒对比已打开文件标签的 mtime/大小并原地重载，保留视图/滚动/查找栏，toast「文件已更新，已自动刷新：<文件名>」；对比根目录与已展开目录 mtime 使文件树缓存失效；由 `onTimer` 在文件面板打开时驱动）、`refreshFiles`（手动强制刷新）、`langFromPath`/`formatFileSize`/`isImagePath`、Markdown 预览（复用 `parseMarkdownBlocks`/`paintBlocks` 并过滤可见区复制按钮）与源码视图（行号栏、`wrapCodeSpans` 按等宽单元格软换行、用“哨兵字形”差值测量真实 advance 消除 Win7 GDI+ 字距漂移）、图片预览（按比例缩放居中 + 细描边）、工具栏（复制路径、复制、换行、查找、源码/预览，图标按钮 `paintFileIconBtn`）、在文件中查找（`ensureFileMatches` 大小写不敏感匹配 + 单元格映射、`toggleFileFind`/`closeFileFind`/`fileFindChanged`/`fileFindStep`、浮动查找栏 `paintFileFindBar`：计数 `n/total`、上/下箭头、关闭、匹配高亮与滚动居中）、树与查看器绘制及滚动条。 |
+| `files.go` | 工作区文件面板（右侧第三分屏）：`fileTab` 状态与多文件标签、`readTreeDir`/`fileTreeRows` 缓存文件树（跳过 `node_modules`/`.git`，上限 600 行）、`loadFileTab`（512 KB / 4000 行上限、`binaryLikely` 二进制检测、制表符展开、`highlightCode` 高亮、图片文件走 `openGPImage`，记录 `ModTime`）、`watchFiles`（文件监听：每秒对比已打开文件标签的 mtime/大小并原地重载，保留视图/滚动/查找栏，toast「文件已更新，已自动刷新：<文件名>」；对比根目录与已展开目录 mtime 使文件树缓存失效；由 `onTimer` 在文件面板打开时驱动）、`refreshFiles`（手动强制刷新）、`isHTMLPath`/`openFileInBrowser`（「在浏览器中打开」：`.html`/`.htm` 文件经 `escapeFileURL` 转为 `file:///` URL 交给浏览器面板并 toast）、`langFromPath`/`formatFileSize`/`isImagePath`、Markdown 预览（复用 `parseMarkdownBlocks`/`paintBlocks` 并过滤可见区复制按钮）与源码视图（行号栏、`wrapCodeSpans` 按等宽单元格软换行、用“哨兵字形”差值测量真实 advance 消除 Win7 GDI+ 字距漂移）、图片预览（按比例缩放居中 + 细描边）、工具栏（复制路径、复制、换行、查找、源码/预览，图标按钮 `paintFileIconBtn`）、在文件中查找（`ensureFileMatches` 大小写不敏感匹配 + 单元格映射、`toggleFileFind`/`closeFileFind`/`fileFindChanged`/`fileFindStep`、浮动查找栏 `paintFileFindBar`：计数 `n/total`、上/下箭头、关闭、匹配高亮与滚动居中）、树与查看器绘制及滚动条。 |
 | `ui_layout.go` | Rune 布局几何（标签栏/卡片/Composer/面板）、命中区域、消息布局缓存、工具摘要（含「加载技能」）。 |
 | `ui_paint.go` | 全部 GDI+ 绘制：标签栏（含时钟/插头/文档图标）、会话卡片、对话、Markdown 块、代码块（复制按钮）、工具卡片、欢迎页、Composer、toast、会话/工作区/自动化/扩展浮层。 |
 | `markdown.go` | Markdown 块级/行内解析、CJK 断行、语法高亮（syntax token）、Inter/CommitMono 字体规格。 |
@@ -542,7 +550,8 @@ CSV/TSV 表格视图在同一台 Win7 虚拟机（构建 `0d59f0ef…` 与加入
   - **文件面板为只读查看**：不支持在面板内编辑/保存文件（`write_file` 工具仍可写文件）、PDF/Office/视频预览、
     差异视图、工作区内跨文件查找/替换；文件监听为 1 秒轮询（仅在文件面板打开期间，非 `ReadDirectoryChangesW` 实时通知），
     外部修改后文件标签保留视图/滚动/查找并自动重载，新增/删除文件只刷新根目录与已展开目录的缓存（折叠目录在展开时读取）；
-    文件树隐藏 `node_modules` 与 `.git`；读取上限 512 KB / 4000 行；已打开文件标签仅在本次运行内保留（不持久化到磁盘）；
+    HTML 的浏览器预览使用系统 IE 内核（嵌入式 `Shell.Explorer.2`，渲染能力取决于 Win7 上安装的 IE 版本，自带 IE8 不支持 HTML5/CSS3
+    新特性），SVG 等其他标记文件仍以源码视图显示（GDI+ 无 SVG 解码器）；文件树隐藏 `node_modules` 与 `.git`；读取上限 512 KB / 4000 行；已打开文件标签仅在本次运行内保留（不持久化到磁盘）；
   - **图片预览**使用 Win7 GDI+ 内置解码器（PNG/JPEG/GIF/BMP/TIFF/ICO），不支持 WebP 等需额外解码器的格式；动图/多页 TIFF
     只显示首帧；仅按面板大小自适应缩放居中，不提供手动缩放/平移/保存/复制图片；超过 6400 万像素不加载；
   - **在文件中查找**作用于当前文件的源码视图或 CSV/TSV 表格视图（最多 1000 处匹配）：Markdown 渲染预览下打开查找会自动切到

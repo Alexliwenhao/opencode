@@ -158,8 +158,8 @@ Regenerate (from `packages/win7`): `python scripts/gen_from_desktop.py`
     buttons on the right to left: `复制路径` (icon: copy the workspace-relative path with toast "已复制路径", upstream
     `plugin.file.open.copyPath`), `复制` (copy the whole file to the clipboard with toast "已复制文件内容"), `换行`
     (soft-wrap toggle for source views; hidden while a Markdown preview or CSV/TSV table is showing), `查找`
-    (magnifier icon: toggle find in file) and `源码` / `预览` (Markdown and CSV/TSV: switch between the rendered
-    preview or table view and raw source);
+    (magnifier icon: toggle find in file), `源码` / `预览` (Markdown and CSV/TSV: switch between the rendered
+    preview or table view and raw source) and `在浏览器中打开` (HTML files only, leftmost in the toolbar — see below);
   - **Markdown preview**: `.md` / `.markdown` / `.mdx` open rendered by default through the same block renderer as the
     chat transcript (headings, paragraphs, lists, quotes, highlighted fenced code blocks with copy buttons — copy
     buttons are kept only for blocks visible inside the body); "源码" shows the raw text with line numbers;
@@ -199,6 +199,13 @@ Regenerate (from `packages/win7`): `python scripts/gen_from_desktop.py`
     scaling), scaled to fit the pane, centred and outlined with a hairline border; the toolbar chip shows `png` / `jpg`
     etc. plus pixel dimensions; corrupt or unsupported images show "无法预览此图片"; animated GIF / multi-page TIFF
     show the first frame only;
+  - **Open in browser (HTML)** (aligned with upstream `viewer.rs` `files-open-browser-btn` / `plugin.file.view.openInBrowser`;
+    `opens_as_page` covers `.html` / `.htm` only): when an HTML file is open, the leftmost viewer toolbar button is
+    "在浏览器中打开"; clicking it switches to the right-hand browser pane (mutually exclusive with the files split) and
+    loads the file through a `file:///` URL (`openFileInBrowser`, path encoded by `escapeFileURL` and confined to the
+    workspace by `safeJoin`); the page's CSS and inline scripts run in the embedded IE engine and a toast
+    "已在浏览器中打开：<file>" appears at the bottom of the session card; the file tab stays open in the files pane —
+    click the tab-strip files icon to switch back;
   - **File watching / auto-refresh** (aligned with upstream `features/files/src/watch.rs`: `filesystem.changed` → `reload()`
     keeping view/scroll): while the files pane is open, `watchFiles` runs once per second and compares each open file tab's
     mtime and size; when an external editor or the agent's `write_file` tool changes the file on disk it is reloaded in
@@ -506,6 +513,8 @@ find highlighting; the workspace additionally holds `team.csv` and `users.csv`, 
 ![Enter jumps to 2/3 and scrolls horizontally to the compiler highlight in the notes column in the Win7 VM](docs/screenshot-vm-win7-files-table-find-jump.png)
 ![users.csv table (40 rows · 3 columns) scrolled vertically in the Win7 VM](docs/screenshot-vm-win7-files-table-users.png)
 ![Files pane and terminal pane mutual exclusion in the Win7 VM](docs/screenshot-vm-win7-files-terminal-exclusive.png)
+![Win7 VM: the "在浏览器中打开" button in the HTML source view toolbar (notes-project/preview.html)](docs/screenshot-vm-win7-files-open-browser-btn.png)
+![Win7 VM: after clicking "在浏览器中打开" the browser pane loads preview.html via file:/// and runs its script (HTML_OK), toast "已在浏览器中打开：preview.html"](docs/screenshot-vm-win7-files-open-browser.png)
 ![Win7 VM: file watching auto-refresh — after an external append of AUTO REFRESH OK the toast reads "文件已更新，已自动刷新：notes2.txt" and the header updates from 104 B / 3 lines to 121 B / 4 lines](docs/screenshot-vm-win7-files-watch.png)
 ![Win7 VM: tree auto-refresh — an externally created new-file.txt appears in the notes-project tree without clicking refresh](docs/screenshot-vm-win7-files-watch-tree.png)
 ![Browser pane listing the workspace directory](docs/screenshot-vm-win7-browser-open.png)
@@ -595,7 +604,7 @@ find highlighting; the workspace additionally holds `team.csv` and `users.csv`, 
 | `automations.go` | Automation model and `automations.json` persistence, interval/daily schedule computation, once-per-second `tickAutomations` scheduler and `fireAutomation` (reuses the normal agent loop), popover painting. |
 | `automation_dialog.go` | Modal automation editor (`AutomationWindow`, 580×548): native EDIT fields for name/interval/daily time/prompt, live next-run preview, validation hints, Save / Cancel / Delete automation. |
 | `extensions.go` | Extensions panel: skill discovery (workspace and home `.opencode`/`.claude`/`.agents` `skills` + `SKILL.md` frontmatter), plugin inventory (`"plugin"` array in `opencode.json(c)` and `.opencode\plugin` files), LSP detection (source-file counts by extension + `PATH` lookup of server binaries), popover painting. |
-| `files.go` | Workspace files pane (third right-hand split pane): `fileTab` state and multi-file tabs, `readTreeDir`/`fileTreeRows` cached tree (skips `node_modules`/`.git`, 600-row cap), `loadFileTab` (512 KB / 4000-line cap, `binaryLikely` detection, tab expansion, `highlightCode`, images via `openGPImage`, records `ModTime`), `watchFiles` (file watching: once per second compares each open file tab's mtime/size and reloads in place keeping view/scroll/find bar, toast "文件已更新，已自动刷新：<file>"; invalidates tree caches whose root/expanded directory mtime changed; driven from `onTimer` while the files pane is open), `refreshFiles` (manual forced reload), `langFromPath`/`formatFileSize`/`isImagePath`, Markdown preview (reuses `parseMarkdownBlocks`/`paintBlocks`, keeps only visible copy buttons) and source view (line-number gutter, `wrapCodeSpans` cell-based soft wrapping, sentinel-glyph advance measurement to cancel Win7 GDI+ span drift), image preview (fit-to-pane, centred, hairline outline), toolbar (copy path, copy, wrap, find, source/preview; icon buttons via `paintFileIconBtn`), find in file (`ensureFileMatches` case-insensitive matching + cell mapping, `toggleFileFind`/`closeFileFind`/`fileFindChanged`/`fileFindStep`, floating `paintFileFindBar` with `n/total` counter, prev/next, close, match highlights and scroll-to-centre), tree/viewer painting and scrollbars. |
+| `files.go` | Workspace files pane (third right-hand split pane): `fileTab` state and multi-file tabs, `readTreeDir`/`fileTreeRows` cached tree (skips `node_modules`/`.git`, 600-row cap), `loadFileTab` (512 KB / 4000-line cap, `binaryLikely` detection, tab expansion, `highlightCode`, images via `openGPImage`, records `ModTime`), `watchFiles` (file watching: once per second compares each open file tab's mtime/size and reloads in place keeping view/scroll/find bar, toast "文件已更新，已自动刷新：<file>"; invalidates tree caches whose root/expanded directory mtime changed; driven from `onTimer` while the files pane is open), `refreshFiles` (manual forced reload), `isHTMLPath` / `openFileInBrowser` ("在浏览器中打开": `.html` / `.htm` files are turned into `file:///` URLs by `escapeFileURL` and handed to the browser pane with a toast), `langFromPath`/`formatFileSize`/`isImagePath`, Markdown preview (reuses `parseMarkdownBlocks`/`paintBlocks`, keeps only visible copy buttons) and source view (line-number gutter, `wrapCodeSpans` cell-based soft wrapping, sentinel-glyph advance measurement to cancel Win7 GDI+ span drift), image preview (fit-to-pane, centred, hairline outline), toolbar (copy path, copy, wrap, find, source/preview; icon buttons via `paintFileIconBtn`), find in file (`ensureFileMatches` case-insensitive matching + cell mapping, `toggleFileFind`/`closeFileFind`/`fileFindChanged`/`fileFindStep`, floating `paintFileFindBar` with `n/total` counter, prev/next, close, match highlights and scroll-to-centre), tree/viewer painting and scrollbars. |
 | `ui_layout.go` | Rune layout geometry (tab strip/card/composer/panels), hit regions, message layout cache, tool summaries (incl. "加载技能"). |
 | `ui_paint.go` | All GDI+ painting: tab strip (incl. clock/plug/document icons), session card, chat, Markdown blocks, code blocks (copy button), tool cards, welcome, composer, toast, sessions/workspace/automations/extensions panels. |
 | `markdown.go` | Markdown block/inline parser, CJK-aware wrapping, syntax highlighting (theme tokens), Inter/CommitMono font specs. |
@@ -628,7 +637,9 @@ find highlighting; the workspace additionally holds `team.csv` and `users.csv`, 
     Office / video preview, no diff view, no workspace-wide find/replace across files; file watching is 1-second
     polling while the files pane is open (not `ReadDirectoryChangesW` notifications) — changed open tabs reload keeping
     view/scroll/find, while added/removed files refresh the root and expanded directory caches only (collapsed
-    folders are read when expanded); the tree hides `node_modules` and `.git`;
+    folders are read when expanded); HTML browser preview uses the system IE engine (hosted `Shell.Explorer.2`, so
+    rendering depends on the IE version installed on Win7 — stock IE8 lacks HTML5/CSS3 features) and SVG and other
+    markup files stay in the source view (GDI+ has no SVG decoder); the tree hides `node_modules` and `.git`;
     reads are capped at 512 KB / 4000 lines; open file tabs live for the current run only (not persisted);
   - **Image preview** uses the Win7 GDI+ built-in codecs (PNG/JPEG/GIF/BMP/TIFF/ICO) with no WebP or other extra
     decoders; animated GIF / multi-page TIFF show the first frame only; images are fit to the pane and centred with
