@@ -219,6 +219,7 @@ func (a *App) onMouseMove(x, y int) {
 			"ext_skill", "ext_plugin", "ext_lsp", "ext_refresh",
 			"toggle_files", "files_close", "file_tab", "file_tab_close", "file_row",
 			"file_toggle_render", "file_toggle_wrap", "file_copy", "ws_open_file", "ws_browse",
+			"ws_chip", "ws_change", "ws_recent", "ws_new_session",
 			"file_copy_path", "file_find", "file_find_prev", "file_find_next", "file_find_close",
 			"file_tcell_copy":
 			setCursorHandle(loadCursor(idcHand))
@@ -334,7 +335,8 @@ func (a *App) onMouseDown(x, y int) {
 	if a.panelOpen != "" {
 		inside := r.id == "panel_bg" || r.id == "session" || r.id == "delete_session" || r.id == "new_chat" ||
 			r.id == "auto_new" || r.id == "auto_toggle" || r.id == "auto_run" || r.id == "auto_edit" || r.id == "auto_delete" ||
-			r.id == "ext_skill" || r.id == "ext_plugin" || r.id == "ext_refresh" || r.id == "ws_open_file" || r.id == "ws_browse"
+			r.id == "ext_skill" || r.id == "ext_plugin" || r.id == "ext_refresh" || r.id == "ws_open_file" || r.id == "ws_browse" ||
+			r.id == "ws_change" || r.id == "ws_recent" || r.id == "ws_new_session"
 		toggle := r.id == "toggle_sessions" || r.id == "toggle_panel" || r.id == "quick_open" ||
 			r.id == "toggle_automations" || r.id == "toggle_extensions"
 		if !inside && !toggle {
@@ -559,6 +561,24 @@ func (a *App) onMouseDown(x, y int) {
 	case "ws_browse":
 		a.panelOpen = ""
 		a.openFilesTree()
+	case "ws_chip":
+		// The workspace chip in the session card header toggles the workspace panel.
+		if a.panelOpen == "workspace" {
+			a.panelOpen = ""
+		} else {
+			a.panelOpen = "workspace"
+		}
+		invalidate(a.hwnd)
+	case "ws_change":
+		a.pickWorkspace()
+	case "ws_recent":
+		a.panelOpen = ""
+		a.switchWorkspace(r.arg)
+	case "ws_new_session":
+		a.panelOpen = ""
+		a.newSession()
+		a.showToast("已在工作区 " + wsLabel(a.activeWorkspace()) + " 新建会话")
+		a.focusEdit()
 	default:
 		setFocus(a.hwnd)
 	}
@@ -566,7 +586,7 @@ func (a *App) onMouseDown(x, y int) {
 
 // isWorkspaceDir reports whether rel (workspace-relative) is an existing folder.
 func (a *App) isWorkspaceDir(rel string) bool {
-	ws := absWorkspace(a.cfg.Workspace)
+	ws := a.activeWorkspace()
 	full, err := safeJoin(ws, filepath.FromSlash(normalizeRelPath(rel)))
 	if err != nil {
 		return false
@@ -659,6 +679,11 @@ func (a *App) onRefresh() {
 	if a.anyStreaming() && a.autoScroll {
 		a.scrollY = a.scrollMax
 	}
+	// A modal shell dialog (the folder picker) runs its own message loop, so
+	// the hover caches can be stale when the app gains focus again.
+	if a.asyncTick&1 == 0 && getAsyncKeyState(vkMenu)&0x8000 == 0 && getAsyncKeyState(vkShift)&0x8000 == 0 {
+		a.hoverID, a.hoverArg = "", ""
+	}
 	a.syncEditVisibility()
 	invalidate(a.hwnd)
 }
@@ -666,6 +691,7 @@ func (a *App) onRefresh() {
 func (a *App) onTimer() {
 	a.animTick++
 	a.spinTick++
+	a.asyncTick++ // refresh cache lands on alternate ticks
 	a.blinkOn = (a.animTick/5)%2 == 0
 	streaming := a.anyStreaming()
 	if streaming {

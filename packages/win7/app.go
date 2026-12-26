@@ -60,6 +60,7 @@ type App struct {
 	blinkOn       bool
 	spinTick      int
 	animTick      int
+	asyncTick     int
 	dragScroll    bool
 	dragStartY    int
 	dragStartScr  float32
@@ -148,12 +149,51 @@ func (a *App) loadStore() {
 	if json.Unmarshal(raw, &st) != nil {
 		return
 	}
+	cleaned := st.Sessions[:0]
 	for _, s := range st.Sessions {
 		if s == nil {
 			continue
 		}
 		if s.Title == "" {
 			s.Title = "新对话"
+		}
+		// Sessions saved before workspaces were session-scoped are pinned to
+		// the configured default workspace.
+		if strings.TrimSpace(s.Workspace) == "" {
+			s.Workspace = absWorkspace(a.cfg.Workspace)
+		}
+		// Drop stale empty drafts (only the active draft is kept): older builds
+		// created a fresh empty "新对话" row on every visit to the welcome page.
+		if len(s.Messages) == 0 && s.Title == "新对话" && s.ID != st.ActiveID {
+			continue
+		}
+		cleaned = append(cleaned, s)
+	}
+	st.Sessions = cleaned
+	if len(st.RecentWorkspaces) == 0 {
+		// Derive recent workspaces from saved sessions (most recent first).
+		order := make([]*Session, 0, len(st.Sessions))
+		for _, s := range st.Sessions {
+			if s != nil {
+				order = append(order, s)
+			}
+		}
+		sort.SliceStable(order, func(i, j int) bool { return order[i].UpdatedAt > order[j].UpdatedAt })
+		for _, s := range order {
+			ws := absWorkspace(s.Workspace)
+			dup := false
+			for _, p := range st.RecentWorkspaces {
+				if sameWorkspace(p, ws) {
+					dup = true
+					break
+				}
+			}
+			if !dup {
+				st.RecentWorkspaces = append(st.RecentWorkspaces, ws)
+				if len(st.RecentWorkspaces) >= maxRecentWorkspaces {
+					break
+				}
+			}
 		}
 	}
 	a.store = st
@@ -174,9 +214,10 @@ func (a *App) ensureActiveLocked() *Session {
 		}
 	}
 	now := time.Now().UnixMilli()
-	s := &Session{ID: nextID("ses"), Title: "新对话", CreatedAt: now, UpdatedAt: now}
+	s := &Session{ID: nextID("ses"), Title: "新对话", Workspace: absWorkspace(a.cfg.Workspace), CreatedAt: now, UpdatedAt: now}
 	a.store.Sessions = append([]*Session{s}, a.store.Sessions...)
 	a.store.ActiveID = s.ID
+	a.rememberWorkspaceLocked(s.Workspace)
 	return s
 }
 
@@ -251,9 +292,25 @@ func (a *App) snapshotConfig() Config {
 func (a *App) applyConfig(cfg Config) {
 	fillConfigDefaults(&cfg)
 	a.mu.Lock()
+	oldActive := sessionWorkspaceDir(a.findSessionLocked(a.store.ActiveID), a.cfg.Workspace)
 	a.cfg = cfg
+	newDefault := absWorkspace(cfg.Workspace)
+	// A pristine draft session follows the newly configured default directory;
+	// sessions with history keep the workspace they were started in.
+	if cur := a.findSessionLocked(a.store.ActiveID); cur == nil || (len(cur.Messages) == 0 && (cur.Title == "" || cur.Title == "新对话")) {
+		if cur == nil {
+			cur = a.ensureActiveLocked()
+		}
+		cur.Workspace = newDefault
+		a.rememberWorkspaceLocked(newDefault)
+		a.saveStoreLocked()
+	}
+	newActive := sessionWorkspaceDir(a.findSessionLocked(a.store.ActiveID), a.cfg.Workspace)
 	a.mu.Unlock()
 	_ = SaveConfig(cfg)
+	if !sameWorkspace(oldActive, newActive) {
+		a.onWorkspaceChanged(oldActive, newActive)
+	}
 	a.invalidateCache()
 	a.postRefresh()
 }
@@ -263,15 +320,43 @@ func (a *App) invalidateCache() {
 	a.scrollMax = 0
 }
 
+// newSession switches to a fresh draft session in the active session's
+// workspace (upstream: a new session starts in the current project's
+// directory). An existing empty draft in that workspace is reused so blank
+// sessions do not pile up.
 func (a *App) newSession() {
 	if a.anyStreaming() {
 		a.stopStream()
 	}
 	now := time.Now().UnixMilli()
-	s := &Session{ID: nextID("ses"), Title: "新对话", CreatedAt: now, UpdatedAt: now}
 	a.mu.Lock()
-	a.store.Sessions = append([]*Session{s}, a.store.Sessions...)
-	a.store.ActiveID = s.ID
+	cur := a.ensureActiveLocked()
+	ws := sessionWorkspaceDir(cur, a.cfg.Workspace)
+	var draft *Session
+	if len(cur.Messages) == 0 && (cur.Title == "" || cur.Title == "新对话") {
+		draft = cur
+	} else {
+		for _, cand := range a.store.Sessions {
+			if cand == nil || len(cand.Messages) > 0 {
+				continue
+			}
+			if t := cand.Title; t != "" && t != "新对话" {
+				continue
+			}
+			if sameWorkspace(sessionWorkspaceDir(cand, a.cfg.Workspace), ws) {
+				draft = cand
+				break
+			}
+		}
+	}
+	if draft != nil {
+		a.store.ActiveID = draft.ID
+	} else {
+		s := &Session{ID: nextID("ses"), Title: "新对话", Workspace: ws, CreatedAt: now, UpdatedAt: now}
+		a.store.Sessions = append([]*Session{s}, a.store.Sessions...)
+		a.store.ActiveID = s.ID
+	}
+	a.rememberWorkspaceLocked(ws)
 	a.saveStoreLocked()
 	a.mu.Unlock()
 	a.scrollY, a.scrollTarget = 0, 0
@@ -285,9 +370,15 @@ func (a *App) selectSession(id string) {
 		a.mu.Unlock()
 		return
 	}
+	oldWS := sessionWorkspaceDir(a.findSessionLocked(a.store.ActiveID), a.cfg.Workspace)
+	newWS := sessionWorkspaceDir(a.findSessionLocked(id), a.cfg.Workspace)
 	a.store.ActiveID = id
+	a.rememberWorkspaceLocked(newWS)
 	a.saveStoreLocked()
 	a.mu.Unlock()
+	if !sameWorkspace(oldWS, newWS) {
+		a.onWorkspaceChanged(oldWS, newWS)
+	}
 	a.scrollY, a.scrollTarget = 0, 0
 	a.scrollToBottom()
 	a.postRefresh()
@@ -322,9 +413,14 @@ func (a *App) deleteSession(id string) {
 	if a.store.ActiveID == id {
 		a.store.ActiveID = ""
 		now := time.Now().UnixMilli()
-		ns := &Session{ID: nextID("ses"), Title: "新对话", CreatedAt: now, UpdatedAt: now}
+		ws := s.Workspace
+		if strings.TrimSpace(ws) == "" {
+			ws = absWorkspace(a.cfg.Workspace)
+		}
+		ns := &Session{ID: nextID("ses"), Title: "新对话", Workspace: ws, CreatedAt: now, UpdatedAt: now}
 		a.store.Sessions = append([]*Session{ns}, a.store.Sessions...)
 		a.store.ActiveID = ns.ID
+		a.rememberWorkspaceLocked(ws)
 	}
 	a.saveStoreLocked()
 	a.mu.Unlock()
@@ -449,6 +545,10 @@ func (a *App) runAgent(ctx context.Context, sessID, msgID string) {
 	}()
 
 	cfg := a.snapshotConfig()
+	// Tools, run_command and the system prompt operate in the session's own
+	// workspace, captured when the run starts.
+	ws := a.sessionWorkspace(sessID)
+	cfg.Workspace = ws
 	currentMsg := msgID
 	for step := 0; step < maxAgentSteps; step++ {
 		if ctx.Err() != nil {
@@ -567,7 +667,7 @@ func (a *App) runAgent(ctx context.Context, sessID, msgID string) {
 					a.finishStopped(sessID, currentMsg)
 					return
 				}
-				res := executeTool(ctx, a, call)
+				res := executeTool(ctx, a, call, ws)
 				a.mutateMessage(sessID, currentMsg, func(m *Message) { m.ToolResults = append(m.ToolResults, res) })
 				a.postRefresh()
 			}

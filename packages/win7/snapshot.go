@@ -53,14 +53,16 @@ func renderSnapshot(path string, width, height int, demo bool, view, theme strin
 		asst := Message{ID: "demo_a1", Role: "assistant", Content: answer, Reasoning: "用户想要一个 Go 版本的 Hello World 并附带逐行解释。先给出标准的最小程序，再说明每个关键字的作用，最后补充 Windows 7 下的运行方式。", CreatedAt: now + 1200, Rev: 3}
 		s := app.activeSession()
 		s.Title = "用 Go 写 Hello World"
+		s.Workspace = "D:\\myProject\\opencode-win7"
 		s.Messages = []Message{user, asst}
 		s.UpdatedAt = now + 1200
-		older := &Session{ID: "demo_old1", Title: "解释一下这个项目的结构", UpdatedAt: now - 3600_000, CreatedAt: now - 3600_000,
+		older := &Session{ID: "demo_old1", Title: "解释一下这个项目的结构", Workspace: "C:\\OpenCode\\workspace", UpdatedAt: now - 3600_000, CreatedAt: now - 3600_000,
 			Messages: []Message{{ID: "x", Role: "user", Content: "解释一下这个项目的结构"}}}
-		older2 := &Session{ID: "demo_old2", Title: "Windows 7 兼容性检查清单", UpdatedAt: now - 86400_000, CreatedAt: now - 86400_000,
+		older2 := &Session{ID: "demo_old2", Title: "Windows 7 兼容性检查清单", Workspace: "D:\\myProject\\opencode-win7\\packages\\win7", UpdatedAt: now - 86400_000, CreatedAt: now - 86400_000,
 			Messages: []Message{{ID: "y", Role: "user", Content: "Windows 7 兼容性检查清单"}}}
 		app.mu.Lock()
 		app.store.Sessions = append(app.store.Sessions, older, older2)
+		app.store.RecentWorkspaces = []string{s.Workspace, older.Workspace, older2.Workspace}
 		app.mu.Unlock()
 		app.reasoningOpen = map[string]bool{}
 		switch view {
@@ -201,7 +203,7 @@ func renderSnapshot(path string, width, height int, demo bool, view, theme strin
 			app.reasoningOpen["demo_a1"] = true
 			toolCall := ToolCall{ID: "call_demo", Name: "list_directory", Arguments: `{"path":"."}`}
 			toolRes := &ToolResult{CallID: "call_demo", Name: "list_directory", Content: "README.md\ncmd/\ninternal/\npackage.json\npackages/\nscripts/\n"}
-			toolSess := &Session{ID: "demo_run", Title: "探索工作区并说明项目结构", UpdatedAt: now + 5000, CreatedAt: now + 3000,
+			toolSess := &Session{ID: "demo_run", Title: "探索工作区并说明项目结构", Workspace: "D:\\myProject\\opencode-win7", UpdatedAt: now + 5000, CreatedAt: now + 3000,
 				Messages: []Message{
 					{ID: "demo_ru", Role: "user", Content: "请使用 list_directory 工具列出当前工作区的文件，并简要说明这个项目的目录结构。", CreatedAt: now + 3000},
 					{ID: "demo_ra", Role: "assistant", Content: "", Reasoning: "先调用 list_directory 查看根目录结构，再根据结果总结。", CreatedAt: now + 4000, Rev: 1,

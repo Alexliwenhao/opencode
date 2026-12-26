@@ -105,7 +105,7 @@ func dirFileURL(dir string) string {
 }
 
 func (a *App) browserHomeURL() string {
-	return dirFileURL(absWorkspace(a.cfg.Workspace))
+	return dirFileURL(a.activeWorkspace())
 }
 
 // normalizeBrowserURL turns what the user typed in the address bar into a URL
@@ -316,7 +316,7 @@ func (a *App) browserNavigateURL(target string) {
 }
 
 func (a *App) navigateBrowser(raw string) {
-	target := normalizeBrowserURL(raw, a.cfg.Workspace)
+	target := normalizeBrowserURL(raw, a.activeWorkspace())
 	a.browserURL = target
 	a.snapshotBrowserInput = target
 	if a.browserEditHwnd != 0 {

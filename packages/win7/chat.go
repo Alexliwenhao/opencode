@@ -68,6 +68,7 @@ type Message struct {
 type Session struct {
 	ID        string    `json:"id"`
 	Title     string    `json:"title"`
+	Workspace string    `json:"workspace,omitempty"` // session-scoped project directory
 	CreatedAt int64     `json:"createdAt"`
 	UpdatedAt int64     `json:"updatedAt"`
 	Messages  []Message `json:"messages"`
@@ -76,7 +77,10 @@ type Session struct {
 type sessionStore struct {
 	Sessions []*Session `json:"sessions"`
 	ActiveID string     `json:"activeId"`
-	Rev      int        `json:"-"`
+	// RecentWorkspaces lists project directories this client opened, most
+	// recent first (upstream Home's "Projects" column / project picker).
+	RecentWorkspaces []string `json:"recentWorkspaces,omitempty"`
+	Rev              int      `json:"-"`
 }
 
 var idCounter int64 = 1000

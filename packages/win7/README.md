@@ -50,10 +50,32 @@ Regenerate (from `packages/win7`): `python scripts/gen_from_desktop.py`
   tabs with active/hover/close/streaming-dot states; `+` new chat; status indicator; settings gear); one rounded
   white session card on a light canvas; a model pill showing `deepseek-v4-flash`; resizable/maximized window with
   DPI-aware manifest.
-- **Popover panels**: `≡` / search opens the Sessions panel (all sessions + new chat); the `2×2` icon opens the
-  Workspace panel (workspace path, model, message count, five built-in tools, clickable real workspace directory
-  listing: clicking a file opens it straight in the files pane, clicking a folder opens the tree tab with that folder
-  expanded; the footer button "浏览工作区文件" switches to the files pane's tree tab). Click outside or press `Esc` to close.
+- **Per-session workspaces (upstream project model)**: every session carries its own `workspace` project directory, so
+  different sessions can live in different workspaces; sessions saved without one are pinned to the configured default
+  workspace on load, and `recentWorkspaces` remembers the projects this client opened (up to 6).
+  - **Workspace popover** (workspace chip in the session card header, or the `2×2` icon): shows the active session's
+    workspace path; "切换工作区…" opens the native Windows 7 folder picker (`SHBrowseForFolderW`, `BIF_EDITBOX` lets you
+    type a path); "新建会话" starts a session in the active workspace; "最近工作区" lists recent projects (the active one
+    carries a "当前" tag, clicking another switches to it). Switching a session that already has history opens (or reuses
+    an existing empty draft in) a session in the target workspace, while an empty draft simply moves over; a toast
+    confirms "已切换工作区：<name>" / "已在工作区 <name> 新建会话".
+  - **Sessions popover**: groups every session (including blank drafts) by workspace, with folder glyph, workspace name,
+    full path and session count in each group header; the title shows "N 个 · M 个工作区".
+  - **Session card header**: a workspace chip (folder glyph + workspace name, click opens the workspace popover) sits
+    left of the model pill; the welcome pill follows the active session's workspace too.
+  - **Workspace isolation**: agent tools (`list_directory`, `read_file`, `write_file`, `run_command`, `load_skill`) and
+    the Workspace line of the system prompt use the workspace of the session that started the run; the files pane (tree,
+    open tabs, viewer root), terminal (`pwd`/`cd`/command cwd and header), extension scan (skills / plugins / LSP) and
+    the browser home / relative-path resolution all follow the active session's workspace. Switching session or
+    workspace resets file tabs / tree caches, terminal directories and the extension cache, and points a browser showing
+    the old project's directory listing at the new workspace home.
+  - **Draft cleanup**: stale empty "新对话" sessions are dropped on load (only the active draft is kept), and new chat /
+    workspace switches reuse the empty draft of the same workspace instead of piling up blank sessions.
+- **Popover panels**: `≡` / search opens the Sessions panel (sessions grouped by workspace + new chat); the `2×2` icon
+  opens the Workspace panel (active workspace path, switch-workspace / new-session buttons, recent workspaces, model,
+  message count, five built-in tools, clickable real workspace directory listing: clicking a file opens it straight in
+  the files pane, clicking a folder opens the tree tab with that folder expanded; the footer button "浏览工作区文件"
+  switches to the files pane's tree tab). Click outside or press `Esc` to close.
 - **Welcome screen**: real OpenCode icon, title, three suggestion cards (click to send), model/workspace pill,
   shortcut hints.
 - **Streaming chat**: any OpenAI-compatible `/chat/completions` endpoint (SSE, `reasoning_content` / `reasoning`
@@ -65,8 +87,10 @@ Regenerate (from `packages/win7`): `python scripts/gen_from_desktop.py`
   `load_skill` (reads a skill's `SKILL.md`; the tool card is labelled "加载技能"). Tool cards show an icon, argument
   summary, done/failed/running state and monospace output preview. Writes and commands ask for confirmation in a
   native dialog unless `autoApproveTools` is true; all paths are confined to the workspace.
-- **Sessions**: persisted in `%APPDATA%\OpenCodeWin7\sessions.json`; create, switch, close, delete, auto-titling,
-  recency ordering; the active tab is always visible.
+- **Sessions**: persisted in `%APPDATA%\OpenCodeWin7\sessions.json` (each session stores its `workspace`, the store its
+  `recentWorkspaces`); create, switch, close, delete, auto-titling, recency ordering; the active tab is always visible;
+  `+` / "新建对话" opens (or reuses) an empty draft in the active session's workspace; deleting the active session keeps
+  its workspace for the replacement draft.
 - **Settings** (`Ctrl+,`, `Ctrl+O`, gear or model pill): sheet with API URL, API key, model, HTTP proxy,
   workspace, system prompt, **Test connection**, Cancel and Save.
 - **Theme switching & dark mode**: the "外观" row in Settings cycles through all 47 bundled upstream `themes.json`
@@ -256,7 +280,7 @@ fonts and icon are extracted to `%LOCALAPPDATA%\OpenCodeWin7\desktop-assets\` fo
 | `apiKey` | API key (may be empty for local servers) |
 | `model` | Model name, e.g. `deepseek-v4-flash` |
 | `proxy` | Optional HTTP proxy; when empty `HTTP_PROXY` / `HTTPS_PROXY` are used |
-| `workspace` | Root directory for the built-in tools |
+| `workspace` | Default project directory for new sessions; each session can switch to its own workspace in the workspace popover, and tools / terminal / files pane follow the active session's workspace |
 | `systemPrompt` | System prompt |
 | `temperature` / `maxTokens` | Sampling parameters (`maxTokens: 0` omits the field) |
 | `autoApproveTools` | `true` skips confirmation for `write_file` / `run_command` |
@@ -483,8 +507,15 @@ find highlighting; the workspace additionally holds `team.csv` and `users.csv`, 
 ![Welcome screen in the Win7 VM](docs/screenshot-vm-win7-rune-welcome.png)
 ![Streaming and tool cards in the Win7 VM](docs/screenshot-vm-win7-rune-streaming.png)
 ![Full answer in the Win7 VM](docs/screenshot-vm-win7-rune-chat.png)
-![Sessions panel in the Win7 VM](docs/screenshot-vm-win7-rune-sessions.png)
-![Workspace panel in the Win7 VM](docs/screenshot-vm-win7-rune-workspace.png)
+![Sessions panel grouped by workspace in the Win7 VM (notes-project: 1 session, workspace: 6 sessions)](docs/screenshot-vm-win7-rune-sessions.png)
+![Workspace panel in the Win7 VM (active workspace, switch / new-session buttons, recent workspaces)](docs/screenshot-vm-win7-rune-workspace.png)
+![Win7 VM: native folder picker choosing C:\OpenCode\notes-project as the new workspace](docs/screenshot-vm-win7-workspace-picker.png)
+![Win7 VM: toast "已切换工作区：notes-project" and the session workspace chip after switching](docs/screenshot-vm-win7-workspace-switched.png)
+![Win7 VM: files pane follows the session workspace (notes-project: hello2.go / notes2.txt / plan.md / todo.csv)](docs/screenshot-vm-win7-workspace-files.png)
+![Win7 VM: terminal follows the session workspace (pwd prints C:\OpenCode\notes-project)](docs/screenshot-vm-win7-workspace-terminal.png)
+![Win7 VM: switching back to the recent "workspace" project (toast "已切换工作区：workspace")](docs/screenshot-vm-win7-workspace-recent.png)
+![Win7 VM: a session with history switching workspace opens a new session there ("已在工作区 notes-project 新建会话")](docs/screenshot-vm-win7-workspace-new-session.png)
+![Win7 VM: sessions popover grouped by workspace (notes-project: 1 session / workspace: 6 sessions)](docs/screenshot-vm-win7-workspace-sessions.png)
 ![Copy-code toast in the Win7 VM](docs/screenshot-vm-win7-rune-copy-toast.png)
 ![Appearance row (light oc-2)](docs/screenshot-vm-win7-rune-appearance-light.png)
 ![Appearance row (Catppuccin Frappe + dark mode)](docs/screenshot-vm-win7-rune-appearance-dark.png)
@@ -534,6 +565,8 @@ find highlighting; the workspace additionally holds `team.csv` and `users.csv`, 
 ![Off-screen snapshot: Catppuccin dark](docs/screenshot-rune-theme-catppuccin-dark.png)
 ![Off-screen snapshot: Tokyo Night light](docs/screenshot-rune-theme-tokyonight.png)
 ![Expanded reasoning (off-screen snapshot)](docs/screenshot-rune-reasoning.png)
+![Sessions popover grouped by workspace (off-screen snapshot, oc-2 light)](docs/screenshot-rune-sessions.png)
+![Workspace popover with switch / new-session buttons and recent workspaces (off-screen snapshot, oc-2 light)](docs/screenshot-rune-workspace.png)
 
 ## Layout
 
@@ -542,7 +575,8 @@ find highlighting; the workspace additionally holds `team.csv` and `users.csv`, 
 | `main.go` | Flags (`-snapshot`, `-snapshot-view`, `-demo`, `-version`) and entry point. |
 | `window.go` | Main window class, message loop, native `EDIT` composer subclass (placeholder painting, Enter send, shortcuts). |
 | `settings.go` | Light settings window (fields, Test connection, Save/Cancel). |
-| `app.go` | App state, sessions, agent loop (streaming + tool-call steps), config application. |
+| `app.go` | App state, sessions, agent loop (streaming + tool-call steps; builds the system prompt and passes the session workspace to tools), config application. |
+| `workspace.go` | Per-session workspaces: `sessionWorkspaceDir` / `activeWorkspace` / `sessionWorkspace`, `wsLabel` / `sameWorkspace`, `recentWorkspaces` / `rememberWorkspaceLocked`, `switchWorkspace` (move an empty draft or open/reuse a draft in the target workspace), `onWorkspaceChanged` (resets file tabs / tree caches, terminal directories, extension cache and the browser workspace home), `browseForFolder` / `pickWorkspace` (`SHBrowseForFolderW` folder picker with initial-directory callback). |
 | `chat.go` | Config load/save/import, OpenAI wire types, SSE streaming client, model listing, error mapping. |
 | `tools.go` | Built-in tools (`list_directory`, `read_file`, `write_file`, `run_command`, `load_skill`). |
 | `events.go` | Mouse/keyboard/wheel/timer handling, panel toggling, hit testing, toasts, split divider drag, terminal wheel scrolling and the automation scheduler tick. |

@@ -185,7 +185,7 @@ func (a *App) fireAutomation(au *Automation, manual bool) {
 	s := a.findSessionLocked(au.SessionID)
 	if s == nil {
 		ms := now.UnixMilli()
-		s = &Session{ID: nextID("ses"), Title: "自动化 · " + au.Name, CreatedAt: ms, UpdatedAt: ms}
+		s = &Session{ID: nextID("ses"), Title: "自动化 · " + au.Name, Workspace: absWorkspace(a.cfg.Workspace), CreatedAt: ms, UpdatedAt: ms}
 		a.store.Sessions = append([]*Session{s}, a.store.Sessions...)
 		au.SessionID = s.ID
 	}

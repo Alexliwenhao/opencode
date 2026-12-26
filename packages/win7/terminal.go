@@ -248,7 +248,7 @@ func (a *App) termCwd(t *termTab) string {
 	}
 	a.termMu.Unlock()
 	if strings.TrimSpace(d) == "" {
-		return absWorkspace(a.cfg.Workspace)
+		return a.activeWorkspace()
 	}
 	return d
 }
@@ -315,7 +315,7 @@ func (a *App) handleTermBuiltin(t *termTab, text string) bool {
 		target := base
 		switch arg {
 		case "", "~":
-			target = absWorkspace(a.cfg.Workspace)
+			target = a.activeWorkspace()
 		default:
 			if filepath.IsAbs(arg) {
 				target = filepath.Clean(arg)

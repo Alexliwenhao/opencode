@@ -370,7 +370,7 @@ func discoverLSP(ws string) []lspInfo {
 }
 
 func (a *App) refreshExtensions() {
-	ws := absWorkspace(a.cfg.Workspace)
+	ws := a.activeWorkspace()
 	a.extSkills = discoverSkills(ws)
 	a.extPlugins = discoverPlugins(ws)
 	a.extLSP = discoverLSP(ws)

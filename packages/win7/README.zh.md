@@ -50,9 +50,27 @@ gdiplus.dll, KERNEL32.dll, msvcrt.dll
   右上角模型胶囊（`deepseek-v4-flash`）。支持窗口最大化/缩放、DPI 感知。
 - **原生窗口控件 + 自绘界面**：双缓冲 GDI+ 绘制、悬停反馈、提示条（toast）、自绘滚动条、右键/滚轮、
   原生 SET 光标；带应用图标、清单和版本信息资源。
-- **弹出面板**：左上 `≡`/搜索图标打开「会话」浮层（全部会话 + 新建对话）；`2×2` 图标打开「工作区」浮层
-  （工作区路径、模型、当前会话消息数、五个内置工具、可点击的工作区真实文件列表：点击文件直接在文件面板打开、点击目录打开
-  文件树并展开该目录；底部「浏览工作区文件」按钮切到文件面板的「工作区文件」树标签）。点击外部或 `Esc` 关闭。
+- **会话级工作区（对齐上游项目/工作区模型）**：每个会话拥有独立的 `workspace` 项目目录，不同会话可以属于不同工作区；
+  旧会话在加载时自动固定到原默认工作区，`recentWorkspaces` 记录最近工作区（上限 6 个）。
+  - **工作区浮层**（会话卡片头部的工作区胶囊，或 `2×2` 图标）：显示当前会话工作区路径；「切换工作区…」调用 Win7 原生
+    文件夹选择框（`SHBrowseForFolderW`，BIF_EDITBOX 可直接输入路径）；「新建会话」在当前工作区新建；「最近工作区」列出
+    最近项目（当前工作区带「当前」标签，点击其他项目即可切换）。有历史消息的会话切换工作区时会按上游语义在目标工作区新建
+    （或复用已有的空白草稿）会话，空白草稿则直接迁移到目标工作区；切换后 toast 提示「已切换工作区：<名称>」或
+    「已在工作区 <名称> 新建会话」，并记住最近工作区。
+  - **会话浮层**：按工作区分组展示全部会话（含空白草稿），组头显示文件夹图标、工作区名称、完整路径与会话数；标题栏显示
+    「N 个 · M 个工作区」。
+  - **会话卡片头部**：模型胶囊左侧新增当前会话工作区胶囊（文件夹图标 + 工作区名，点击打开工作区浮层）；欢迎页胶囊同步显示
+    当前会话工作区。
+  - **工作区隔离**：Agent 工具（`list_directory`/`read_file`/`write_file`/`run_command`/`load_skill`）与系统提示词中的
+    Workspace 均取发起该轮运行的会话的工作区；文件面板（文件树、打开的文件标签、查看器根路径）、终端（`pwd`/`cd`/命令
+    执行目录与标题栏 cwd）、扩展扫描（技能/插件/LSP）、浏览器「回到工作区」与相对路径解析全部跟随当前会话工作区；
+    切换会话或工作区时自动重置文件标签/树缓存、终端目录、扩展缓存，浏览器位于旧工作区目录页时跳转到新工作区首页。
+  - **草稿清理**：加载时清理历史遗留的空白「新对话」会话（仅保留当前激活的草稿），新建对话/切换工作区时复用同工作区的空白
+    草稿，避免空白会话堆积。
+- **弹出面板**：左上 `≡`/搜索图标打开「会话」浮层（按工作区分组 + 新建对话）；`2×2` 图标打开「工作区」浮层
+  （当前工作区路径、切换工作区/新建会话按钮、最近工作区、模型、当前会话消息数、五个内置工具、可点击的工作区真实文件列表：
+  点击文件直接在文件面板打开、点击目录打开文件树并展开该目录；底部「浏览工作区文件」按钮切到文件面板的「工作区文件」树标签）。
+  点击外部或 `Esc` 关闭。
 - **欢迎页**：真实 OpenCode 图标、标题、三个建议卡片（点击即发送对应提示词）、当前模型/工作区胶囊、快捷键提示。
 - **对话与流式输出**：对接任意 OpenAI 兼容 `/chat/completions` 接口（SSE 流式，兼容 `reasoning_content` /
   `reasoning` 思考字段和普通 JSON 返回）；生成中标签/顶部状态/停止按钮实时反馈；可随时停止；错误提示面板。
@@ -62,8 +80,9 @@ gdiplus.dll, KERNEL32.dll, msvcrt.dll
 - **内置 Agent 工具**（OpenAI function calling）：`list_directory`、`read_file`、`write_file`、`run_command`、
   `load_skill`（读取技能 `SKILL.md` 全文，工具卡片显示「加载技能」）。工具卡片显示图标、参数摘要、完成/失败/运行中状态与
   等宽字体输出预览；写文件/执行命令默认弹出原生授权框（`autoApproveTools: true` 可免确认）；所有路径限制在配置的工作目录内。
-- **会话管理**：保存到 `%APPDATA%\OpenCodeWin7\sessions.json`，支持新建、切换、删除、自动起标题、按时间排序；
-  标签栏按最近使用排列并始终显示当前会话。
+- **会话管理**：保存到 `%APPDATA%\OpenCodeWin7\sessions.json`（会话含 `workspace`，存储含 `recentWorkspaces`），支持新建、
+  切换、删除、自动起标题、按时间排序；标签栏按最近使用排列并始终显示当前会话；`+`/`新建对话` 在当前会话工作区打开
+  （或复用）空白草稿；删除当前会话后的新草稿沿用被删会话的工作区。
 - **设置窗口**（`Ctrl+,`、`Ctrl+O` 或右上角齿轮 / 模型胶囊）：设置面板，包含 API 地址、API Key、模型名称、
   HTTP 代理、工作目录、系统提示词，以及「测试连接」（请求 `/models` 并探测当前模型）、「取消」「保存设置」。
 - **主题切换与深色模式**：设置窗口底部「外观」一栏可循环切换上游 `themes.json` 的全部 47 套主题（OpenCode `oc-2`、
@@ -197,7 +216,7 @@ uninstall.exe --uninstall [--silent]                         # 静默卸载
 | `apiKey` | 接口密钥（免鉴权的本地服务可留空） |
 | `model` | 模型名称，例如 `deepseek-v4-flash` |
 | `proxy` | 可选的 HTTP 代理；留空则读取 `HTTP_PROXY` / `HTTPS_PROXY` 环境变量 |
-| `workspace` | 工具可读写的工作目录 |
+| `workspace` | 新会话的默认工作目录；每个会话可在「工作区」浮层单独切换，工具/终端/文件面板跟随当前会话的工作区 |
 | `systemPrompt` | 系统提示词 |
 | `temperature` / `maxTokens` | 采样参数（`maxTokens` 为 0 表示不传） |
 | `autoApproveTools` | 为 `true` 时 `write_file` / `run_command` 不再弹窗确认 |
@@ -408,8 +427,15 @@ CSV/TSV 表格视图在同一台 Win7 虚拟机（构建 `0d59f0ef…` 与加入
 ![Win7 虚拟机：欢迎页](docs/screenshot-vm-win7-rune-welcome.png)
 ![Win7 虚拟机：流式输出与工具卡片](docs/screenshot-vm-win7-rune-streaming.png)
 ![Win7 虚拟机：完整回答](docs/screenshot-vm-win7-rune-chat.png)
-![Win7 虚拟机：会话浮层](docs/screenshot-vm-win7-rune-sessions.png)
-![Win7 虚拟机：工作区浮层](docs/screenshot-vm-win7-rune-workspace.png)
+![Win7 虚拟机：会话浮层（按工作区分组：notes-project 1 个会话 / workspace 6 个会话）](docs/screenshot-vm-win7-rune-sessions.png)
+![Win7 虚拟机：工作区浮层（当前工作区、切换工作区/新建会话、最近工作区）](docs/screenshot-vm-win7-rune-workspace.png)
+![Win7 虚拟机：原生文件夹选择框（输入 C:\OpenCode\notes-project 作为新工作区）](docs/screenshot-vm-win7-workspace-picker.png)
+![Win7 虚拟机：切换工作区后的 toast「已切换工作区：notes-project」与会话工作区胶囊](docs/screenshot-vm-win7-workspace-switched.png)
+![Win7 虚拟机：文件面板跟随会话工作区（显示 notes-project 的 hello2.go / notes2.txt / plan.md / todo.csv）](docs/screenshot-vm-win7-workspace-files.png)
+![Win7 虚拟机：终端跟随会话工作区（pwd 输出 C:\OpenCode\notes-project）](docs/screenshot-vm-win7-workspace-terminal.png)
+![Win7 虚拟机：从最近工作区切回 workspace 的 toast「已切换工作区：workspace」](docs/screenshot-vm-win7-workspace-recent.png)
+![Win7 虚拟机：有历史的会话切换工作区时在 notes-project 新建会话「已在工作区 notes-project 新建会话」](docs/screenshot-vm-win7-workspace-new-session.png)
+![Win7 虚拟机：会话浮层按工作区分组（notes-project 1 个会话 / workspace 6 个会话）](docs/screenshot-vm-win7-workspace-sessions.png)
 ![Win7 虚拟机：复制代码提示](docs/screenshot-vm-win7-rune-copy-toast.png)
 ![Win7 虚拟机：设置外观栏（浅色 oc-2）](docs/screenshot-vm-win7-rune-appearance-light.png)
 ![Win7 虚拟机：设置外观栏（Catppuccin Frappe + 深色模式）](docs/screenshot-vm-win7-rune-appearance-dark.png)
@@ -459,6 +485,8 @@ CSV/TSV 表格视图在同一台 Win7 虚拟机（构建 `0d59f0ef…` 与加入
 ![离屏快照：Catppuccin 深色](docs/screenshot-rune-theme-catppuccin-dark.png)
 ![离屏快照：Tokyo Night 浅色](docs/screenshot-rune-theme-tokyonight.png)
 ![离屏快照：思考过程展开](docs/screenshot-rune-reasoning.png)
+![离屏快照：会话浮层按工作区分组（Rune 浅色 oc-2）](docs/screenshot-rune-sessions.png)
+![离屏快照：工作区浮层（切换工作区/新建会话/最近工作区；Rune 浅色 oc-2）](docs/screenshot-rune-workspace.png)
 
 ## 代码结构
 
@@ -467,7 +495,8 @@ CSV/TSV 表格视图在同一台 Win7 虚拟机（构建 `0d59f0ef…` 与加入
 | `main.go` | 命令行参数（`-snapshot`、`-snapshot-view`、`-demo`、`-version`）与入口。 |
 | `window.go` | 主窗口类、消息循环、原生 `EDIT` 输入框子类化（占位自绘、回车发送、快捷键）、绘制到屏幕。 |
 | `settings.go` | 浅色设置窗口（字段、测试连接、保存/取消）。 |
-| `app.go` | 应用状态、会话、Agent 循环（流式 + 工具调用步骤）、应用配置。 |
+| `app.go` | 应用状态、会话、Agent 循环（流式 + 工具调用步骤；按会话工作区构建系统提示词并传入工具）、应用配置。 |
+| `workspace.go` | 会话级工作区：`sessionWorkspaceDir`/`activeWorkspace`/`sessionWorkspace`（按激活会话解析工作区）、`wsLabel`/`sameWorkspace`、`recentWorkspaces`/`rememberWorkspaceLocked`（最近工作区列表）、`switchWorkspace`（草稿迁移或新建/复用目标工作区草稿）、`onWorkspaceChanged`（重置文件标签/树缓存、终端目录、扩展缓存、浏览器工作区首页）、`browseForFolder`/`pickWorkspace`（`SHBrowseForFolderW` 原生文件夹选择框 + 初始目录回调）。 |
 | `chat.go` | 配置读写/导入、OpenAI 协议类型、SSE 流式客户端、模型列表、错误映射。 |
 | `tools.go` | 内置工具（`list_directory`、`read_file`、`write_file`、`run_command`、`load_skill`）。 |
 | `events.go` | 鼠标/键盘/滚轮/定时器事件、面板开关、命中测试、toast、分屏拖动手柄、终端滚轮与自动化调度 tick。 |

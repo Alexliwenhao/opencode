@@ -19,12 +19,20 @@ import (
 
 type tabEntry struct {
 	ID, Title       string
+	Workspace       string // absolute project directory of the session
 	Active, Running bool
 	HasMessages     bool
 	Updated         int64
 }
 
 func (a *App) tabEntries() []tabEntry {
+	return a.sessionEntries(false)
+}
+
+// sessionEntries returns the session/tab rows, active first then by recency.
+// The tab strip hides empty drafts that are not active; the sessions popover
+// lists every session (includeEmpty) so drafts in other workspaces stay visible.
+func (a *App) sessionEntries(includeEmpty bool) []tabEntry {
 	a.mu.Lock()
 	activeID := a.store.ActiveID
 	streamSess := ""
@@ -37,14 +45,14 @@ func (a *App) tabEntries() []tabEntry {
 			continue
 		}
 		hm := a.hasMessages(*s)
-		if !hm && s.ID != activeID {
+		if !hm && s.ID != activeID && !includeEmpty {
 			continue
 		}
 		title := s.Title
 		if title == "" {
 			title = "新对话"
 		}
-		out = append(out, tabEntry{ID: s.ID, Title: title, Active: s.ID == activeID, Running: s.ID == streamSess, HasMessages: hm, Updated: s.UpdatedAt})
+		out = append(out, tabEntry{ID: s.ID, Title: title, Workspace: sessionWorkspaceDir(s, a.cfg.Workspace), Active: s.ID == activeID, Running: s.ID == streamSess, HasMessages: hm, Updated: s.UpdatedAt})
 	}
 	a.mu.Unlock()
 	sort.SliceStable(out, func(i, j int) bool {
@@ -290,8 +298,6 @@ func (a *App) paintMainCard(g *Graphics) {
 	}
 	// Session header row inside the card.
 	drawBadge(g, card.x+18, card.y+12, 22, 5, sessionBadgeLetter(title), 12, colInk, colBgBase)
-	titleW := card.w - 260
-	g.text(font(uiFamily(), 15, 1), title, card.x+49, card.y+11, titleW, 24, colInk, 0, true)
 
 	// Model pill on the right.
 	model := firstNonEmpty(a.cfg.Model, "未配置模型")
@@ -312,6 +318,35 @@ func (a *App) paintMainCard(g *Graphics) {
 	g.fillEllipse(pill.x+11, pill.y+10, 7, 7, dot)
 	g.text(mf, model, pill.x+23, pill.y+5, mw+8, 18, colInkSoft, 0, true)
 	a.addRegion("model", "", pill)
+
+	// Session workspace chip left of the model pill: the project directory this
+	// session is bound to; clicking opens the workspace panel.
+	ws := a.activeWorkspace()
+	wsName := wsLabel(ws)
+	wsF := font(uiFamily(), 12, 0)
+	wsW, _ := g.measure(wsF, wsName)
+	if wsW > 128 {
+		wsW = 128
+	}
+	chipW := 14 + 13 + 5 + wsW + 13
+	chip := rectF{pill.x - 8 - chipW, card.y + 9, chipW, 28}
+	cbg := colLayer1
+	if a.hoverID == "ws_chip" || a.panelOpen == "workspace" {
+		cbg = colLayer2
+	}
+	g.fillRound(chip.x, chip.y, chip.w, chip.h, 14, cbg)
+	g.strokeRound(chip.x+0.5, chip.y+0.5, chip.w-1, chip.h-1, 14, colLine, 1)
+	dfx, dfy := chip.x+20, chip.y+15
+	g.fillRound(dfx-7, dfy-5, 7, 4, 1.2, colIconMuted)
+	g.fillRound(dfx-7, dfy-3, 14, 9, 1.8, colIconMuted)
+	g.text(wsF, wsName, chip.x+32, chip.y+5, wsW+6, 18, colInkSoft, 0, true)
+	a.addRegion("ws_chip", "", chip)
+
+	titleW := chip.x - (card.x + 49) - 10
+	if titleW < 60 {
+		titleW = 60
+	}
+	g.text(font(uiFamily(), 15, 1), title, card.x+49, card.y+11, titleW, 24, colInk, 0, true)
 
 	g.fillRect(card.x+1, card.y+46, card.w-2, 1, colLineSoft)
 	a.paintChat(g)
@@ -833,7 +868,7 @@ func (a *App) paintWelcome(g *Graphics, chatR rectF, colX, colW float32) {
 	}
 
 	my := nextY + 3*(cardH+gap) + 16
-	modelLine := "当前模型  " + firstNonEmpty(cfg.Model, "未配置") + "   ·   工作区  " + compactPath(absWorkspace(cfg.Workspace), 46)
+	modelLine := "当前模型  " + firstNonEmpty(cfg.Model, "未配置") + "   ·   工作区  " + compactPath(a.activeWorkspace(), 46)
 	pillW := float32(560)
 	if colW-20 < pillW {
 		pillW = colW - 20
@@ -1002,51 +1037,103 @@ func (a *App) paintPanels(g *Graphics) {
 	}
 }
 
+// sessionGroup is one workspace section of the sessions popover: all sessions
+// bound to the same project directory (upstream Home's project-scoped list).
+type sessionGroup struct {
+	Dir      string
+	Sessions []tabEntry
+}
+
+// groupedTabs groups the visible sessions by workspace directory. The active
+// session's workspace comes first; the remaining groups follow by recency.
+func groupedTabs(tabs []tabEntry) []sessionGroup {
+	var groups []sessionGroup
+	for _, t := range tabs {
+		idx := -1
+		for i := range groups {
+			if sameWorkspace(groups[i].Dir, t.Workspace) {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			groups = append(groups, sessionGroup{Dir: t.Workspace})
+			idx = len(groups) - 1
+		}
+		groups[idx].Sessions = append(groups[idx].Sessions, t)
+	}
+	return groups
+}
+
 func (a *App) paintSessionsPanel(g *Graphics) {
-	tabs := a.tabEntries()
-	ph := float32(64 + len(tabs)*44 + 46)
+	tabs := a.sessionEntries(true)
+	groups := groupedTabs(tabs)
+	const groupHeadH = 40
+	const rowH = 44
+	bodyH := 0
+	for _, grp := range groups {
+		bodyH += groupHeadH + len(grp.Sessions)*rowH
+	}
+	ph := float32(40 + bodyH + 46)
 	if ph > float32(a.height)-72 {
 		ph = float32(a.height) - 72
 	}
 	if ph < 160 {
 		ph = 160
 	}
-	p := rectF{12, 48, 300, ph}
+	p := rectF{12, 48, 320, ph}
 	g.fillRound(p.x, p.y+2, p.w, p.h, 12, 0x1A000000)
 	g.fillRound(p.x, p.y, p.w, p.h, 12, colSurface)
 	g.strokeRound(p.x+0.5, p.y+0.5, p.w-1, p.h-1, 12, colLine, 1)
 	a.addRegion("panel_bg", "", p)
 	g.text(font(uiFamily(), 12, 1), "会话", p.x+16, p.y+12, 100, 18, colMuted, 0, false)
-	g.text(font(uiFamily(), 11, 0), itoa(len(tabs))+" 个", p.x+p.w-56, p.y+13, 40, 16, colFaint, 2, false)
+	g.text(font(uiFamily(), 11, 0), itoa(len(tabs))+" 个 · "+itoa(len(groups))+" 个工作区", p.x+p.w-166, p.y+13, 150, 16, colFaint, 2, false)
 	listTop := p.y + 40
-	maxRows := int((p.h - 40 - 46) / 44)
-	for i, t := range tabs {
-		if i >= maxRows {
+	limitY := p.y + p.h - 46
+	y := listTop
+	for _, grp := range groups {
+		if y+groupHeadH > limitY {
 			break
 		}
-		row := rectF{p.x + 8, listTop + float32(i)*44, p.w - 16, 40}
-		hover := a.hoverID == "session" && a.hoverArg == t.ID
-		if hover || t.Active {
-			bg := colLayer1
-			if t.Active {
-				bg = colLayer2
+		// Group header: folder glyph, workspace name and the full path.
+		fx, fy := p.x+22, y+20
+		g.fillRound(fx-7, fy-5, 7, 4, 1.2, colIconMuted)
+		g.fillRound(fx-7, fy-3, 14, 9, 1.8, colIconMuted)
+		name := wsLabel(grp.Dir)
+		g.text(font(uiFamily(), 12, 1), name, p.x+38, y+7, 120, 18, colInk, 0, true)
+		count := itoa(len(grp.Sessions)) + " 个会话"
+		g.text(font(uiFamily(), 10.5, 0), count, p.x+p.w-70, y+9, 58, 15, colFaint, 2, false)
+		g.text(font("CommitMono", 10.2, 0), compactPath(grp.Dir, 45), p.x+38, y+24, p.w-52, 14, colFaint, 0, true)
+		y += groupHeadH
+		for _, t := range grp.Sessions {
+			if y+rowH-4 > limitY {
+				break
 			}
-			g.fillRound(row.x, row.y, row.w, row.h, 8, bg)
+			row := rectF{p.x + 8, y, p.w - 16, rowH - 4}
+			hover := a.hoverID == "session" && a.hoverArg == t.ID
+			if hover || t.Active {
+				bg := colLayer1
+				if t.Active {
+					bg = colLayer2
+				}
+				g.fillRound(row.x, row.y, row.w, row.h, 8, bg)
+			}
+			drawBadge(g, row.x+8, row.y+8, 20, 5, sessionBadgeLetter(t.Title), 11, colInk, colBgBase)
+			tf := font(uiFamily(), 13, 0)
+			if t.Active {
+				tf = font(uiFamily(), 13, 1)
+			}
+			g.text(tf, t.Title, row.x+36, row.y+2, row.w-44, 19, colInk, 0, true)
+			sub := formatSessionStamp(t.Updated)
+			if t.Running {
+				sub = "生成中… · " + sub
+			}
+			g.text(font(uiFamily(), 11, 0), sub, row.x+36, row.y+19, row.w-44, 16, colFaint, 0, true)
+			a.addRegion("session", t.ID, row)
+			y += rowH
 		}
-		drawBadge(g, row.x+8, row.y+10, 20, 5, sessionBadgeLetter(t.Title), 11, colInk, colBgBase)
-		tf := font(uiFamily(), 13, 0)
-		if t.Active {
-			tf = font(uiFamily(), 13, 1)
-		}
-		g.text(tf, t.Title, row.x+36, row.y+4, row.w-44, 19, colInk, 0, true)
-		sub := formatSessionStamp(t.Updated)
-		if t.Running {
-			sub = "生成中… · " + sub
-		}
-		g.text(font(uiFamily(), 11, 0), sub, row.x+36, row.y+21, row.w-44, 16, colFaint, 0, true)
-		a.addRegion("session", t.ID, row)
 	}
-	// footer: new chat
+	// footer: new chat (starts in the active session's workspace)
 	g.fillRect(p.x+1, p.y+p.h-42, p.w-2, 1, colLineSoft)
 	newRow := rectF{p.x + 8, p.y + p.h - 38, p.w - 16, 32}
 	if a.hoverID == "new_chat" {
@@ -1060,13 +1147,40 @@ func (a *App) paintSessionsPanel(g *Graphics) {
 }
 
 func (a *App) paintWorkspacePanel(g *Graphics) {
+	recent := a.recentWorkspaces()
+	ws := a.activeWorkspace()
+	maxRecent := len(recent)
+	if maxRecent > 4 {
+		maxRecent = 4
+	}
+	recent = recent[:maxRecent]
+	entries, readErr := os.ReadDir(ws)
+	if readErr == nil {
+		sort.SliceStable(entries, func(i, j int) bool {
+			if entries[i].IsDir() != entries[j].IsDir() {
+				return entries[i].IsDir()
+			}
+			return strings.ToLower(entries[i].Name()) < strings.ToLower(entries[j].Name())
+		})
+	}
+	fileRows := len(entries)
+	if fileRows > 9 {
+		fileRows = 9
+	}
+	if readErr != nil {
+		fileRows = 0
+	}
+	// Dynamic height: header/buttons, recent workspaces, stats, tools, files, footer.
+	ph := float32(412 + len(recent)*30 + fileRows*20)
+	if readErr != nil {
+		ph += 18
+	}
 	maxH := float32(a.height) - 72
-	ph := float32(486)
 	if ph > maxH {
 		ph = maxH
 	}
-	if ph < 260 {
-		ph = 260
+	if ph < 280 {
+		ph = 280
 	}
 	p := rectF{float32(a.width) - 332, 48, 320, ph}
 	g.fillRound(p.x, p.y+2, p.w, p.h, 12, 0x1A000000)
@@ -1074,19 +1188,85 @@ func (a *App) paintWorkspacePanel(g *Graphics) {
 	g.strokeRound(p.x+0.5, p.y+0.5, p.w-1, p.h-1, 12, colLine, 1)
 	a.addRegion("panel_bg", "", p)
 	g.text(font(uiFamily(), 12, 1), "工作区", p.x+16, p.y+12, 100, 18, colMuted, 0, false)
-	ws := absWorkspace(a.cfg.Workspace)
+	g.text(font(uiFamily(), 10.5, 0), "各会话可独立选择工作区", p.x+p.w-152, p.y+13, 142, 16, colFaint, 2, false)
 	g.text(font("CommitMono", 11.2, 0), compactPath(ws, 44), p.x+16, p.y+34, p.w-32, 16, colInkSoft, 0, true)
-	g.fillRect(p.x+14, p.y+58, p.w-28, 1, colLineSoft)
+	g.fillRect(p.x+14, p.y+56, p.w-28, 1, colLineSoft)
+
+	// Action buttons: pick another project folder / start a session here.
+	btnY := p.y + 66
+	changeR := rectF{p.x + 14, btnY, 152, 30}
+	g.fillRound(changeR.x, changeR.y, changeR.w, changeR.h, 8, colSubmit)
+	cfx, cfy := changeR.x+18, changeR.y+15
+	g.fillRound(cfx-7, cfy-5, 7, 4, 1.2, colSubmitText)
+	g.fillRound(cfx-7, cfy-3, 14, 9, 1.8, colSubmitText)
+	g.text(font(uiFamily(), 12, 1), "切换工作区…", changeR.x+32, changeR.y+5, 112, 18, colSubmitText, 0, false)
+	a.addRegion("ws_change", "", changeR)
+
+	newR := rectF{p.x + 174, btnY, 132, 30}
+	nbg := colLayer1
+	if a.hoverID == "ws_new_session" {
+		nbg = colLayer2
+	}
+	g.fillRound(newR.x, newR.y, newR.w, newR.h, 8, nbg)
+	g.strokeRound(newR.x+0.5, newR.y+0.5, newR.w-1, newR.h-1, 8, colLine, 1)
+	g.line(newR.x+17, newR.y+15, newR.x+29, newR.y+15, colInkSoft, 1.6)
+	g.line(newR.x+23, newR.y+9, newR.x+23, newR.y+21, colInkSoft, 1.6)
+	g.text(font(uiFamily(), 12, 1), "新建会话", newR.x+36, newR.y+5, 84, 18, colInk, 0, false)
+	a.addRegion("ws_new_session", "", newR)
+
+	y := btnY + 30 + 14
+	g.text(font(uiFamily(), 11, 1), "最近工作区", p.x+16, y, 120, 16, colFaint, 0, false)
+	g.text(font(uiFamily(), 10.5, 0), "点击切换", p.x+p.w-68, y, 54, 16, colFaint, 2, false)
+	y += 18
+	for _, rws := range recent {
+		row := rectF{p.x + 8, y, p.w - 16, 30}
+		active := sameWorkspace(rws, ws)
+		hov := a.hoverID == "ws_recent" && a.hoverArg == rws
+		if active {
+			g.fillRound(row.x, row.y, row.w, row.h, 7, colLayer2)
+		} else if hov {
+			g.fillRound(row.x, row.y, row.w, row.h, 7, colLayer1)
+		}
+		rfx, rfy := p.x+22, y+15
+		g.fillRound(rfx-7, rfy-5, 7, 4, 1.2, colIconMuted)
+		g.fillRound(rfx-7, rfy-3, 14, 9, 1.8, colIconMuted)
+		tagW := float32(0)
+		if active {
+			tag := rectF{p.x + p.w - 8 - 40, y + 3, 38, 16}
+			g.fillRound(tag.x, tag.y, tag.w, tag.h, 8, colBlueBg)
+			g.text(font(uiFamily(), 10, 0), "当前", tag.x, tag.y+2, tag.w, 13, colBlueFg, 1, false)
+			tagW = 42
+		} else if hov {
+			g.text(font(uiFamily(), 10.5, 0), "切换", p.x+p.w-8-34, y+2, 30, 15, colFaint, 2, false)
+			tagW = 36
+		}
+		name := wsLabel(rws)
+		nameW, _ := g.measure(font(uiFamily(), 12, 1), name)
+		if nameW > 120 {
+			nameW = 120
+		}
+		g.text(font(uiFamily(), 12, 1), name, p.x+36, y+1, nameW+4, 17, colInk, 0, true)
+		pathX := p.x + 36 + nameW + 8
+		pathW := p.x + p.w - 8 - tagW - pathX
+		if pathW > 30 {
+			g.text(font("CommitMono", 10.2, 0), compactPath(rws, 36), pathX, y+15, pathW, 14, colFaint, 0, true)
+		}
+		a.addRegion("ws_recent", rws, row)
+		y += 30
+	}
+	y += 4
+	g.fillRect(p.x+14, y, p.w-28, 1, colLineSoft)
+	y += 12
+
 	// model + session stats
-	y := p.y + 68
 	sess := a.currentSessionCopy()
 	stat := "模型  " + firstNonEmpty(a.cfg.Model, "未配置")
 	g.text(font(uiFamily(), 12, 0), stat, p.x+16, y, p.w-32, 18, colInkSoft, 0, true)
 	y += 20
 	g.text(font(uiFamily(), 11.5, 0), "当前会话  "+itoa(len(sess.Messages))+" 条消息", p.x+16, y, p.w-32, 17, colMuted, 0, true)
-	y += 26
+	y += 24
 	g.text(font(uiFamily(), 11, 1), "内置工具", p.x+16, y, 100, 16, colFaint, 0, false)
-	y += 20
+	y += 18
 	tools := [][2]string{
 		{"list_directory", "查看目录"},
 		{"read_file", "读取文件"},
@@ -1109,14 +1289,7 @@ func (a *App) paintWorkspacePanel(g *Graphics) {
 	footTop := footR.y - 4
 	g.fillRect(p.x+1, footTop, p.w-2, 1, colLineSoft)
 
-	entries, err := os.ReadDir(ws)
-	if err == nil {
-		sort.SliceStable(entries, func(i, j int) bool {
-			if entries[i].IsDir() != entries[j].IsDir() {
-				return entries[i].IsDir()
-			}
-			return strings.ToLower(entries[i].Name()) < strings.ToLower(entries[j].Name())
-		})
+	if readErr == nil {
 		shown := 0
 		for _, e := range entries {
 			if shown >= 9 || y+20 > footTop-4 {
@@ -1150,7 +1323,7 @@ func (a *App) paintWorkspacePanel(g *Graphics) {
 			y += 20
 			shown++
 		}
-	} else {
+	} else if y+20 <= footTop-4 {
 		g.text(font(uiFamily(), 11.5, 0), "无法读取目录", p.x+16, y, p.w-32, 17, colFaint, 0, false)
 	}
 

@@ -246,7 +246,7 @@ func (a *App) readTreeDir(rel string) ([]fileEntry, string) {
 	if entries, ok := a.fileTreeCache[rel]; ok {
 		return entries, ""
 	}
-	ws := absWorkspace(a.cfg.Workspace)
+	ws := a.activeWorkspace()
 	full := ws
 	if rel != "" {
 		full = filepath.Join(ws, filepath.FromSlash(rel))
@@ -802,7 +802,7 @@ func (a *App) loadFileTab(t *fileTab) {
 	t.FindCalcOK = false
 	t.TableFindOK = false
 	t.FindJump = false
-	ws := absWorkspace(a.cfg.Workspace)
+	ws := a.activeWorkspace()
 	full, err := safeJoin(ws, filepath.FromSlash(t.Path))
 	if err != nil {
 		t.Err = "无法打开工作区以外的文件"
@@ -1103,7 +1103,7 @@ func (a *App) paintFileTree(g *Graphics) {
 	a.addRegion("file_tree", "", rectF{r.x, body.y, r.w, body.h})
 
 	// Small caption row: workspace root path.
-	rootPath := compactPath(absWorkspace(a.cfg.Workspace), 46)
+	rootPath := compactPath(a.activeWorkspace(), 46)
 	g.text(font("CommitMono", 10.8, 0), rootPath, body.x+14, body.y+8, body.w-28, 16, colFaint, 0, true)
 	g.fillRect(body.x+1, body.y+28, body.w-2, 1, colLineSoft)
 

@@ -17,9 +17,13 @@ import (
 
 const maxToolOutput = 32 * 1024
 
-func executeTool(ctx context.Context, app *App, call ToolCall) ToolResult {
+// executeTool runs one agent tool inside ws: the workspace directory of the
+// session that issued the call.
+func executeTool(ctx context.Context, app *App, call ToolCall, ws string) ToolResult {
 	res := ToolResult{CallID: call.ID, Name: call.Name}
-	ws := app.cfg.Workspace
+	if strings.TrimSpace(ws) == "" {
+		ws = app.activeWorkspace()
+	}
 	if abs, err := filepath.Abs(ws); err == nil {
 		ws = abs
 	}

@@ -305,6 +305,14 @@ func setProcessDPIAware() {
 	user32.NewProc("SetProcessDPIAware").Call()
 }
 
+// GetAsyncKeyState reports key state without touching the thread's message
+// queue. A modal shell dialog (folder picker) runs its own loop, so the panel's
+// hover caches need refreshing after it closes.
+func getAsyncKeyState(vk int) uint16 {
+	r, _, _ := user32.NewProc("GetAsyncKeyState").Call(uintptr(vk))
+	return uint16(r)
+}
+
 // lowLevelMouse extracts signed client coordinates from an LPARAM.
 func lowLevelMouse(lparam uintptr) (int, int) {
 	x := int(int16(lparam & 0xffff))
